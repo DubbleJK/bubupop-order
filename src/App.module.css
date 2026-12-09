@@ -246,6 +246,175 @@
   color: #c00;
 }
 
+.choiceGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.choiceBtn,
+.choiceOn {
+  min-height: 44px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.choiceOn {
+  border-color: #1a1a1a;
+  background: #1a1a1a;
+  color: #fff;
+  font-weight: 700;
+}
+
+.checkList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.checkMark {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eef6ee;
+  color: #0a6b0a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.listAdd {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 18px 0 12px;
+}
+
+.listAdd .input {
+  flex: 1;
+  margin: 0;
+}
+
+.laneHead {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #292524;
+}
+
+.laneRemove {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.pinChange {
+  margin: 0 0 18px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.pinChange summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.dangerFold {
+  margin-top: 18px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.dangerFold summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.dangerFold p {
+  margin: 8px 0;
+}
+
+.deleteAllBtn {
+  padding: 10px 20px;
+  font-size: 14px;
+  font-weight: 700;
+  border: 1px solid #991b1b;
+  border-radius: 8px;
+  background: #dc2626;
+  color: #fff;
+  cursor: pointer;
+}
+
+.deleteAllBtn:hover {
+  background: #b91c1c;
+}
+
+.toolPair {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.toolPair .pinIconBtn {
+  margin-top: 0;
+}
+
+.listEditor {
+  width: 100%;
+  max-width: 360px;
+  margin: 14px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.listEditorRow,
+.listEditorAdd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.listEditorRow .input,
+.listEditorAdd .input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.pinIconBtn {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pinIconBtn svg {
+  width: 16px;
+  height: 16px;
+}
+
 .addProductBtn {
   padding: 12px 24px;
   font-size: 15px;
@@ -939,18 +1108,34 @@
 .orderListSection {
   width: 100%;
   margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid #a8a29e;
+  padding-top: 8px;
   text-align: left;
+  font-weight: 600;
+}
+
+.orderLane {
+  padding: 0;
+  background: transparent;
 }
 
 .orderLane + .orderLane {
-  margin-top: 18px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 2px solid #292524;
+}
+
+.laneTitle {
+  margin: 0;
+  width: 100%;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
 }
 
 .orderList {
   list-style: none;
-  margin: 0 0 16px;
+  margin: 0;
   padding: 0;
 }
 
@@ -962,8 +1147,13 @@
   padding: 8px 0;
   border-bottom: 1px solid #a8a29e;
   font-size: 14px;
+  font-weight: 600;
   column-gap: 8px;
   row-gap: 6px;
+}
+
+.orderListItem:last-child {
+  border-bottom: none;
 }
 
 .orderListItemDragging {
@@ -1023,6 +1213,7 @@
   text-align: left;
   cursor: pointer;
   line-height: 1.4;
+  font-weight: 600;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1079,7 +1270,7 @@
   grid-row: 2;
   display: flex;
   align-items: center;
-  justify-self: end;
+  justify-self: start;
   gap: 8px;
   flex-shrink: 0;
 }
@@ -1299,8 +1490,23 @@
 .orderListActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
+  justify-content: center;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 2px solid #292524;
+}
+
+.orderListActionPair {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.orderListActionPair .pdfBtn,
+.orderListActionPair .deleteAllBtn {
+  padding: 10px 12px;
 }
 
 .clearAllBtn {
@@ -1706,6 +1912,10 @@
   color: var(--text-muted);
   font-size: 14px;
   margin: 0 0 16px;
+}
+
+.gateSubmit {
+  margin-top: 18px;
 }
 
 .pdfBtn {

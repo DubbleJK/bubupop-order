@@ -6,6 +6,8 @@ import type { OrderListItem } from '../types'
 const TABLE = 'orders'
 const PUBLIC_TABLE = 'orders_public'
 const PHRASE_ROW_ID = '__settings_quick_phrases__'
+const LIST_ROW_ID = '__settings_order_lists__'
+const SHOP_PIN_ROW_ID = '__settings_shop_pin__'
 
 function isMissingApi(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false
@@ -107,6 +109,8 @@ export async function fetchOrdersForDate(dateKey: string): Promise<OrderListItem
       .eq('date_key', dateKey)
       .neq('id', LEDGER_PASSWORD_ROW_ID)
       .neq('id', PHRASE_ROW_ID)
+      .neq('id', LIST_ROW_ID)
+      .neq('id', SHOP_PIN_ROW_ID)
       .order('created_at', { ascending: true })
   )
   if (error) {
@@ -134,6 +138,8 @@ export async function fetchOpenOrders(): Promise<{ orders: OrderListItem[]; erro
       .gte('date_key', daysAgoKey(180))
       .neq('id', LEDGER_PASSWORD_ROW_ID)
       .neq('id', PHRASE_ROW_ID)
+      .neq('id', LIST_ROW_ID)
+      .neq('id', SHOP_PIN_ROW_ID)
       .order('date_key', { ascending: true })
       .order('created_at', { ascending: true })
   )
@@ -174,6 +180,8 @@ export async function fetchOrdersForMonth(
     .lt('date_key', end)
     .neq('id', LEDGER_PASSWORD_ROW_ID)
     .neq('id', PHRASE_ROW_ID)
+      .neq('id', LIST_ROW_ID)
+      .neq('id', SHOP_PIN_ROW_ID)
     .order('date_key', { ascending: true })
     .order('created_at', { ascending: true })
   if (error) {

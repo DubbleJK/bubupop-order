@@ -2,11 +2,13 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { supabase } from './lib/supabase'
 import { getDateKey, fetchOpenOrders, fetchOrdersForMonth, insertOrder, deleteOrder, updateOrder, saveOrderAmount, orderDateKey, mergeMonthOrders, pingOrders } from './lib/orderSync'
 import { getLedgerSession, matchesSharedLedgerPassword } from './lib/ledgerPassword'
+import { changeShopPin, isShopSessionOpen, matchesShopPin } from './lib/shopPin'
 import { ORDER_TYPE_LABELS, buildOrdersPrintHtml, compactBlock, dateFromKey, dateKeyFromDate, formatOrderText, orderIsExpense, resolveDelivery, scheduledDueDay, signedExpenseAmount, storedDueLabel, tshirtSizeNote } from './lib/orderFormat'
 import { LedgerView, currentMonthKey, shiftMonth } from './LedgerView'
 import { OrderQueues } from './OrderQueues'
 import { ProofDialog } from './ProofDialog'
-import { moveOrder } from './lib/orderLanes'
+import { moveOrder, withBuiltinLists, type OrderListDef } from './lib/orderLanes'
+import { loadOrderLists, saveOrderLists } from './lib/orderLists'
 import { shrinkDataUrl, shrinkDesignFile } from './lib/shrinkImage'
 import type { Screen, OrderType, PopItem, StickerItem, DtfItem, UvItem, CardBannerItem, TshirtItem, OrderListItem, OrderBlock } from './types'
 import styles from './App.module.css'
@@ -98,11 +100,36 @@ function App() {
   const [savingOrder, setSavingOrder] = useState(false)
   const [saveNotice, setSaveNotice] = useState('')
   const [imageNotice, setImageNotice] = useState('')
+  const [shopOpen, setShopOpen] = useState(() => isShopSessionOpen())
+  const [pinCurrent, setPinCurrent] = useState('')
+  const [pinNext, setPinNext] = useState('')
+  const [pinAgain, setPinAgain] = useState('')
+  const [pinError, setPinError] = useState('')
+  const [pinNotice, setPinNotice] = useState('')
+  const [pinSaving, setPinSaving] = useState(false)
+  const [gatePassword, setGatePassword] = useState('')
+  const [gateError, setGateError] = useState('')
+  const [gateChecking, setGateChecking] = useState(false)
+  const [orderLists, setOrderLists] = useState<OrderListDef[]>([])
+  const [taxInvoice, setTaxInvoice] = useState(false)
+  const [quick, setQuick] = useState(false)
+  const [parcel, setParcel] = useState(false)
+  const [visitPickup, setVisitPickup] = useState(false)
+  const [pinOpen, setPinOpen] = useState(false)
+  const [listEditOpen, setListEditOpen] = useState(false)
+  const [newListName, setNewListName] = useState('')
+  const [listEditError, setListEditError] = useState('')
 
   /** 완료하지 않은 발주서를 인쇄 목록으로 불러오고, 서버가 응답하는지도 확인 */
   useEffect(() => {
-    if (!supabase) return
+    if (!shopOpen) return
     let cancel = false
+    loadOrderLists().then(lists => {
+      if (!cancel) setOrderLists(withBuiltinLists(lists))
+    })
+    if (!supabase) return () => {
+      cancel = true
+    }
     fetchOpenOrders().then(({ orders, error }) => {
       if (cancel) return
       setSyncState(error ? 'error' : 'on')
@@ -118,7 +145,22 @@ function App() {
       cancel = true
       window.removeEventListener('focus', onFocus)
     }
-  }, [])
+  }, [shopOpen])
+
+  useEffect(() => {
+    if (!shopOpen) return
+    const lockIfExpired = () => {
+      if (isShopSessionOpen()) return
+      setShopOpen(false)
+      window.dispatchEvent(new Event('bubupop-shop-close'))
+    }
+    const timer = window.setInterval(lockIfExpired, 60_000)
+    window.addEventListener('focus', lockIfExpired)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', lockIfExpired)
+    }
+  }, [shopOpen])
 
   const goToOrderDetail = useCallback((type: OrderType) => {
     setOrderType(type)
@@ -244,6 +286,10 @@ function App() {
     setDueDateTouched(false)
     setAmountTouched(false)
     setPaidTouched(false)
+    setTaxInvoice(false)
+    setQuick(false)
+    setParcel(false)
+    setVisitPickup(false)
     setEditingPrependNextBlock(false)
     setFormError('')
   }, [])
@@ -364,6 +410,10 @@ function App() {
       dueDate: pickedDue ? dateKeyFromDate(pickedDue) : undefined,
       listLane: previous?.listLane,
       listRank: previous?.listRank,
+      taxInvoice: taxInvoice || undefined,
+      quick: quick || undefined,
+      parcel: parcel || undefined,
+      visitPickup: visitPickup || undefined,
       orderBlocks: prepared.map(b => ({
         ...b,
         popItems: b.popItems ? [...b.popItems] : undefined,
@@ -437,6 +487,10 @@ function App() {
     dueDateTouched,
     amountTouched,
     paidTouched,
+    taxInvoice,
+    quick,
+    parcel,
+    visitPickup,
     clearDraft,
   ])
 
@@ -466,6 +520,10 @@ function App() {
 
     setOrdererName(item.ordererName)
     setOrderChannel(item.orderChannel)
+    setTaxInvoice(!!item.taxInvoice)
+    setQuick(!!item.quick)
+    setParcel(!!item.parcel)
+    setVisitPickup(!!item.visitPickup)
     setDeliveryDate(item.deliveryDate ?? '')
     setDeliveryDateOther(item.deliveryDateOther ?? '')
     const scheduled = scheduledDueDay(item)
@@ -577,7 +635,7 @@ function App() {
 
   const clearOrderList = useCallback(() => {
     if (orderList.length === 0) return
-    if (!window.confirm('할일 목록과 최종 목록의 발주서를 모두 삭제할까요? 가계부에서도 지워집니다.')) return
+    if (!window.confirm('모든 목록의 발주서를 삭제할까요? 가계부에서도 지워집니다.')) return
     void Promise.all(orderList.map(async item => ({ id: item.id, ok: await deleteOrder(item.id) }))).then(results => {
       const failed = new Set(results.filter(result => !result.ok).map(result => result.id))
       setOrderList(prev => prev.filter(item => failed.has(item.id)))
@@ -683,9 +741,9 @@ function App() {
     setSelectedOrderIds(allSelected ? [] : visibleIds)
   }
 
-  const moveOrderInLists = (id: string, lane: 'print' | 'final', index: number) => {
+  const moveOrderInLists = (id: string, lane: string, index: number) => {
     const prev = orderListRef.current
-    const next = moveOrder(prev, id, lane, index)
+    const next = moveOrder(prev, id, lane, index, orderLists)
     if (!next) return
     setOrderList(next)
     const changed = next.filter(item => {
@@ -698,6 +756,102 @@ function App() {
         setSyncState('error')
       }
     })
+  }
+
+  const persistLists = (next: OrderListDef[]) => {
+    const cleaned = withBuiltinLists(next)
+    setOrderLists(cleaned)
+    setListEditError('')
+    void saveOrderLists(cleaned).then(ok => {
+      if (!ok) setListEditError('목록 변경을 서버에 저장하지 못했습니다. 이 화면에는 보입니다.')
+    })
+  }
+
+  const renameList = (id: string, name: string) => {
+    setOrderLists(prev => prev.map(list => (list.id === id ? { ...list, name } : list)))
+  }
+
+  const commitListName = (id: string, raw: string) => {
+    const name = raw.trim()
+    const fallback = id === 'print' ? '할일 목록' : id === 'final' ? '최종 목록' : '목록'
+    persistLists(orderLists.map(list => (list.id === id ? { ...list, name: name || fallback } : list)))
+  }
+
+  const moveList = (index: number, direction: -1 | 1) => {
+    const target = index + direction
+    if (target < 0 || target >= orderLists.length) return
+    const next = orderLists.slice()
+    const [item] = next.splice(index, 1)
+    next.splice(target, 0, item)
+    persistLists(next)
+  }
+
+  const addCustomList = (name: string) => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    setNewListName('')
+    persistLists([...orderLists, { id: `list-${Date.now()}`, name: trimmed }])
+  }
+
+  const removeCustomList = (id: string) => {
+    if (id === 'print' || id === 'final') return
+    if (orderListRef.current.some(item => item.listLane === id)) {
+      setListEditError('발주서가 들어 있는 목록은 비운 뒤에 지울 수 있습니다.')
+      return
+    }
+    persistLists(orderLists.filter(list => list.id !== id))
+  }
+
+  const openShop = async () => {
+    if (gateChecking) return
+    const password = gatePassword.trim()
+    if (!password) {
+      setGateError('비밀번호를 입력해 주세요.')
+      return
+    }
+    setGateChecking(true)
+    setGateError('')
+    const result = { ok: await matchesShopPin(password) }
+    setGateChecking(false)
+    if (!result.ok) {
+      setGateError('비밀번호가 맞지 않습니다.')
+      return
+    }
+    setGatePassword('')
+    setShopOpen(true)
+    window.dispatchEvent(new Event('bubupop-shop-open'))
+  }
+
+  const saveShopPin = async () => {
+    if (pinSaving) return
+    const current = pinCurrent.trim()
+    const next = pinNext.trim()
+    const again = pinAgain.trim()
+    setPinNotice('')
+    if (!current || !next || !again) {
+      setPinError('기존 비밀번호, 바꿀 비밀번호, 확인을 모두 입력해 주세요.')
+      return
+    }
+    if (next !== again) {
+      setPinError('바꿀 비밀번호가 서로 다릅니다.')
+      return
+    }
+    setPinSaving(true)
+    setPinError('')
+    const result = await changeShopPin(current, next)
+    setPinSaving(false)
+    if (result === 'wrong') {
+      setPinError('기존 비밀번호가 맞지 않습니다.')
+      return
+    }
+    if (result === 'save') {
+      setPinError('비밀번호를 서버에 저장하지 못했습니다.')
+      return
+    }
+    setPinCurrent('')
+    setPinNext('')
+    setPinAgain('')
+    setPinNotice('비밀번호를 바꿨습니다. 다음부터는 새 비밀번호로 들어갑니다.')
   }
 
   const keptDueKey = editingOrderId ? (dueDateTouched ? dueDateInput.trim() : originalDueDate) : ''
@@ -717,6 +871,60 @@ function App() {
       <span className={styles.hint}>작성일과 가계부 날짜는 그대로 두고, 이 발주서의 납기일만 바꿉니다.</span>
     </label>
   ) : null
+
+  const extraChecks = [
+    { label: '세금계산서 발행', on: taxInvoice, toggle: () => setTaxInvoice(value => !value) },
+    { label: '퀵', on: quick, toggle: () => setQuick(value => !value) },
+    { label: '택배', on: parcel, toggle: () => setParcel(value => !value) },
+    { label: '방문수령', on: visitPickup, toggle: () => setVisitPickup(value => !value) },
+  ]
+  const checkFields = (
+    <section className={styles.section}>
+      <h2 className={styles.sectionTitle}>추가체크</h2>
+      <div className={styles.choiceGrid}>
+        {extraChecks.map(item => (
+          <button
+            key={item.label}
+            type="button"
+            className={item.on ? styles.choiceOn : styles.choiceBtn}
+            aria-pressed={item.on}
+            onClick={item.toggle}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+
+  if (!shopOpen) {
+    return (
+      <div className={styles.wrapper}>
+        <h1 className={styles.title}>발주서 발행기</h1>
+        <form
+          className={styles.section}
+          onSubmit={event => {
+            event.preventDefault()
+            void openShop()
+          }}
+        >
+          <h2 className={styles.sectionTitle}>비밀번호</h2>
+          <input
+            type="password"
+            className={styles.input}
+            value={gatePassword}
+            onChange={e => setGatePassword(e.target.value)}
+            autoFocus
+            autoComplete="current-password"
+          />
+          <button type="submit" className={`${styles.pdfBtn} ${styles.gateSubmit}`} disabled={gateChecking}>
+            {gateChecking ? '확인 중' : '들어가기'}
+          </button>
+          {gateError ? <p className={styles.ledgerPwError}>{gateError}</p> : null}
+        </form>
+      </div>
+    )
+  }
 
   const proofLayer = proofItem ? <ProofDialog item={proofItem} onClose={() => setProofItem(null)} /> : null
 
@@ -776,17 +984,21 @@ function App() {
 
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>주문채널</h2>
-          <select
-            className={styles.select}
-            value={orderChannel}
-            onChange={e => setOrderChannel(e.target.value)}
-          >
-            <option value="">선택</option>
+          <div className={styles.choiceGrid}>
             {ORDER_CHANNEL_OPTIONS.map(opt => (
-              <option key={opt} value={opt}>{opt}</option>
+              <button
+                key={opt}
+                type="button"
+                className={orderChannel === opt ? styles.choiceOn : styles.choiceBtn}
+                onClick={() => setOrderChannel(orderChannel === opt ? '' : opt)}
+              >
+                {opt}
+              </button>
             ))}
-          </select>
+          </div>
         </section>
+
+        {checkFields}
 
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>수령일자</h2>
@@ -854,6 +1066,10 @@ function App() {
               orderBlocks,
               writtenAt: editingDateKey ? (dateFromKey(editingDateKey) ?? undefined) : undefined,
               dueDate: keptDueKey || undefined,
+              taxInvoice,
+              quick,
+              parcel,
+              visitPickup,
               asOf: editingOrderId ? new Date() : undefined,
             })}</pre>
           </section>
@@ -877,6 +1093,7 @@ function App() {
           onPrint={openPrintView}
           onClear={clearOrderList}
           onMove={moveOrderInLists}
+          lists={orderLists}
         />
 
         {askLedgerPw ? (
@@ -937,6 +1154,104 @@ function App() {
         >
           월별 가계부
         </button>
+        <div className={styles.toolPair}>
+          <button type="button" className={styles.pinIconBtn} onClick={() => setPinOpen(open => !open)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" strokeWidth="2" />
+            </svg>
+            패스워드변경
+          </button>
+          <button type="button" className={styles.pinIconBtn} onClick={() => setListEditOpen(open => !open)}>
+            목록 수정
+          </button>
+        </div>
+        {pinOpen ? (
+          <form
+            className={styles.ledgerPwBox}
+            onSubmit={event => {
+              event.preventDefault()
+              void saveShopPin()
+            }}
+          >
+            <input
+              type="password"
+              value={pinCurrent}
+              onChange={e => setPinCurrent(e.target.value)}
+              placeholder="기존 비밀번호"
+              autoComplete="current-password"
+            />
+            <input
+              type="password"
+              value={pinNext}
+              onChange={e => setPinNext(e.target.value)}
+              placeholder="바꿀 비밀번호"
+              autoComplete="new-password"
+            />
+            <input
+              type="password"
+              value={pinAgain}
+              onChange={e => setPinAgain(e.target.value)}
+              placeholder="바꿀 비밀번호 한 번 더"
+              autoComplete="new-password"
+            />
+            {pinError ? <p className={styles.ledgerPwError}>{pinError}</p> : null}
+            {pinNotice ? <p className={styles.hint}>{pinNotice}</p> : null}
+            <button type="submit" className={styles.ledgerMonthBtn} disabled={pinSaving}>
+              {pinSaving ? '저장 중' : '변경'}
+            </button>
+          </form>
+        ) : null}
+        {listEditOpen ? (
+          <div className={styles.listEditor}>
+            {orderLists.map((list, index) => (
+              <div key={list.id} className={styles.listEditorRow}>
+                <input
+                  className={styles.input}
+                  value={list.name}
+                  aria-label={`${list.name} 이름`}
+                  onChange={event => renameList(list.id, event.target.value)}
+                  onBlur={event => commitListName(list.id, event.target.value)}
+                />
+                <button type="button" className={styles.ledgerMonthBtn} disabled={index === 0} onClick={() => moveList(index, -1)}>
+                  위
+                </button>
+                <button
+                  type="button"
+                  className={styles.ledgerMonthBtn}
+                  disabled={index === orderLists.length - 1}
+                  onClick={() => moveList(index, 1)}
+                >
+                  아래
+                </button>
+                {list.id === 'print' || list.id === 'final' ? null : (
+                  <button type="button" className={styles.laneRemove} onClick={() => removeCustomList(list.id)}>
+                    삭제
+                  </button>
+                )}
+              </div>
+            ))}
+            <form
+              className={styles.listEditorAdd}
+              onSubmit={event => {
+                event.preventDefault()
+                addCustomList(newListName)
+              }}
+            >
+              <input
+                className={styles.input}
+                value={newListName}
+                onChange={event => setNewListName(event.target.value)}
+                placeholder="새 목록 이름"
+                aria-label="새 목록 이름"
+              />
+              <button type="submit" className={styles.ledgerMonthBtn}>
+                목록 추가
+              </button>
+            </form>
+            {listEditError ? <p className={styles.ledgerPwError}>{listEditError}</p> : null}
+          </div>
+        ) : null}
       </div>
     )
   }
@@ -1432,6 +1747,7 @@ function App() {
         </div>
 
         {dueDateEditor}
+        {checkFields}
 
         <label className={styles.labelBlockSummary}>
           <span className={styles.summaryLabel}>추가 지시 사항</span>
@@ -1475,6 +1791,10 @@ function App() {
           orderBlocks,
           writtenAt: editingDateKey ? (dateFromKey(editingDateKey) ?? undefined) : undefined,
           dueDate: keptDueKey || undefined,
+          taxInvoice,
+          quick,
+          parcel,
+          visitPickup,
           asOf: editingOrderId ? new Date() : undefined,
         })}</pre>
         {formError ? <p className={styles.generateError}>{formError}</p> : null}
@@ -1504,6 +1824,7 @@ function App() {
           onPrint={openPrintView}
           onClear={clearOrderList}
           onMove={moveOrderInLists}
+          lists={orderLists}
         />
       </div>
     )
@@ -1520,6 +1841,7 @@ function App() {
         </div>
 
         {dueDateEditor}
+        {checkFields}
 
         <label className={styles.labelBlockSummary}>
           <span className={styles.summaryLabel}>추가 지시 사항</span>
@@ -1563,6 +1885,10 @@ function App() {
           orderBlocks,
           writtenAt: editingDateKey ? (dateFromKey(editingDateKey) ?? undefined) : undefined,
           dueDate: keptDueKey || undefined,
+          taxInvoice,
+          quick,
+          parcel,
+          visitPickup,
           asOf: editingOrderId ? new Date() : undefined,
         })}</pre>
         {formError ? <p className={styles.generateError}>{formError}</p> : null}
@@ -1592,6 +1918,7 @@ function App() {
           onPrint={openPrintView}
           onClear={clearOrderList}
           onMove={moveOrderInLists}
+          lists={orderLists}
         />
       </div>
     )

@@ -49,6 +49,10 @@ export interface OrderHeaderInput {
   dueDate?: string
   /** 있으면 저장된 글을 바꾸지 않고, 이 날짜 기준으로 내일 수령만 다시 표시한다. */
   asOf?: Date
+  taxInvoice?: boolean
+  quick?: boolean
+  parcel?: boolean
+  visitPickup?: boolean
 }
 
 export interface ResolvedDelivery {
@@ -449,6 +453,13 @@ export function formatOrderText(input: OrderHeaderInput): string {
   lines.push(`주문자    ${order.ordererName || '미입력'}`)
   lines.push(`주문채널  ${order.orderChannel || '미입력'}`)
   lines.push(`수령      ${order.delivery.display || '미입력'}`)
+  const checks = [
+    input.taxInvoice ? '세금계산서 발행' : '',
+    input.quick ? '퀵' : '',
+    input.parcel ? '택배' : '',
+    input.visitPickup ? '방문수령' : '',
+  ].filter(Boolean)
+  if (checks.length) lines.push(`추가체크  ${checks.join(' · ')}`)
   lines.push('')
   if (order.rows.length === 0) {
     lines.push('품목 없음')
@@ -549,6 +560,15 @@ function sheetHtml(item: OrderListItem, index: number, total: number): string {
   const deliveryClass = viewedDelivery.urgent ? ' class="urgent"' : ''
   const deliveryText = viewedDelivery.display || '미입력'
   parts.push(`<tr><th>수령</th><td colspan="3"${deliveryClass}>${escapeHtml(deliveryText)}</td></tr>`)
+  const checks = [
+    item.taxInvoice ? '세금계산서 발행' : '',
+    item.quick ? '퀵' : '',
+    item.parcel ? '택배' : '',
+    item.visitPickup ? '방문수령' : '',
+  ].filter(Boolean)
+  if (checks.length) {
+    parts.push(`<tr><th>추가체크</th><td colspan="3">${escapeHtml(checks.join(' · '))}</td></tr>`)
+  }
   parts.push('</table>')
 
   if (blocks.length === 0 && item.fullText?.trim()) {

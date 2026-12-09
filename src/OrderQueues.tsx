@@ -1,14 +1,8 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { deliveryView, formatKoreanDate, formatOrderText, orderWrittenAt, scheduledDueDay } from './lib/orderFormat'
-import { orderDateKey } from './lib/orderSync'
-import { splitOrderLanes, type ListLane } from './lib/orderLanes'
+import { FINAL_LANE, groupByLane, laneIdsFor, PRINT_LANE, type OrderListDef } from './lib/orderLanes'
 import type { OrderListItem } from './types'
 import styles from './App.module.css'
-
-function writtenLabel(item: OrderListItem): string {
-  const [, month, day] = orderDateKey(item).split('-')
-  return `${Number(month)}월 ${Number(day)}일`
-}
 
 function dueLineOf(item: OrderListItem): { text: string; urgent: boolean } {
   const view = deliveryView(item)
@@ -36,7 +30,7 @@ function OrderLane({
   onDelete,
   onDragStart,
 }: {
-  lane: ListLane
+  lane: string
   title: string
   items: OrderListItem[]
   emptyText?: string
@@ -55,7 +49,9 @@ function OrderLane({
 }) {
   return (
     <div className={styles.orderLane} data-lane={lane}>
-      <h2 className={styles.sectionTitle}>{title}</h2>
+      <div className={styles.laneHead}>
+        <h2 className={styles.laneTitle}>{title}</h2>
+      </div>
       {items.length === 0 ? (
         <p className={`${styles.orderListEmptyDrop} ${dropIndex === 0 ? styles.orderListDropEnd : ''}`}>{emptyText}</p>
       ) : (
@@ -82,9 +78,12 @@ function OrderLane({
                 onClick={() => onToggleExpanded(item.id)}
               >
                 <span className={styles.orderListMain}>
-                  <span className={styles.orderListDate}>{writtenLabel(item)}</span>
                   {editingId === item.id ? <span className={styles.editMark}>수정 중</span> : null}
                   {index + 1}. {item.ordererName || '(주문자 없음)'} - {item.orderProduct}
+                  {item.taxInvoice ? <span className={styles.checkMark}>세금</span> : null}
+                  {item.quick ? <span className={styles.checkMark}>퀵</span> : null}
+                  {item.parcel ? <span className={styles.checkMark}>택배</span> : null}
+                  {item.visitPickup ? <span className={styles.checkMark}>방문</span> : null}
                 </span>
                 <span className={dueLineOf(item).urgent ? styles.orderListDueUrgent : styles.orderListDue}>
                   <span>{dueLineOf(item).text}</span>
@@ -129,6 +128,10 @@ function OrderLane({
                           writtenAt: orderWrittenAt(item),
                           dueDate: item.dueDate,
                           asOf: new Date(),
+                          taxInvoice: item.taxInvoice,
+                          quick: item.quick,
+                          parcel: item.parcel,
+                          visitPickup: item.visitPickup,
                         })
                       : item.fullText || '저장된 내용이 없습니다.'}
                   </pre>
@@ -167,6 +170,7 @@ export function OrderQueues({
   onPrint,
   onClear,
   onMove,
+  lists,
 }: {
   orders: OrderListItem[]
   selectedIds: string[]
@@ -184,15 +188,17 @@ export function OrderQueues({
   onToggleSelectAll: () => void
   onPrint: () => void
   onClear: () => void
-  onMove: (id: string, lane: ListLane, index: number) => void
+  onMove: (id: string, lane: string, index: number) => void
+  lists: OrderListDef[]
 }) {
   const dragId = useRef<string | null>(null)
-  const dropRef = useRef<{ lane: ListLane; index: number } | null>(null)
+  const dropRef = useRef<{ lane: string; index: number } | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
-  const [drop, setDrop] = useState<{ lane: ListLane; index: number } | null>(null)
-  const lanes = splitOrderLanes(orders)
+  const [drop, setDrop] = useState<{ lane: string; index: number } | null>(null)
+  const laneIds = laneIdsFor(orders, lists)
+  const lanes = groupByLane(orders, laneIds)
 
-  const rememberDrop = (next: { lane: ListLane; index: number } | null) => {
+  const rememberDrop = (next: { lane: string; index: number } | null) => {
     dropRef.current = next
     setDrop(next)
   }
@@ -212,12 +218,12 @@ export function OrderQueues({
         const rect = row.getBoundingClientRect()
         const after = ev.clientY > rect.top + rect.height / 2
         rememberDrop({
-          lane: row.dataset.lane === 'final' ? 'final' : 'print',
+          lane: row.dataset.lane || PRINT_LANE,
           index: Number(row.dataset.index) + (after ? 1 : 0),
         })
       } else if (zone) {
         const count = zone.querySelectorAll('[data-order-row]').length
-        rememberDrop({ lane: zone.dataset.lane === 'final' ? 'final' : 'print', index: count })
+        rememberDrop({ lane: zone.dataset.lane || PRINT_LANE, index: count })
       }
     }
     const end = () => {
@@ -253,34 +259,44 @@ export function OrderQueues({
   return (
     <section className={styles.orderListSection}>
       {saveNotice ? <p className={styles.ledgerPwError}>{saveNotice}</p> : null}
-      <OrderLane
-        {...laneProps}
-        lane="print"
-        title="할일 목록"
-        items={lanes.print}
-        emptyText={orders.length === 0 ? '완료하지 않은 발주서가 없습니다.' : '할일 목록이 비어 있습니다.'}
-        dropIndex={drop?.lane === 'print' ? drop.index : null}
-      />
-      <OrderLane
-        {...laneProps}
-        lane="final"
-        title="최종 목록"
-        items={lanes.final}
-        emptyText="확인할 건을 여기로 끌어 놓으세요."
-        dropIndex={drop?.lane === 'final' ? drop.index : null}
-      />
+      {laneIds.map(lane => {
+        const named = lists.find(list => list.id === lane)
+        const title = named?.name || (lane === PRINT_LANE ? '할일 목록' : lane === FINAL_LANE ? '최종 목록' : '추가 목록')
+        const items = lanes[lane] ?? []
+        const emptyText =
+          lane === PRINT_LANE
+            ? orders.length === 0
+              ? '완료하지 않은 발주서가 없습니다.'
+              : '할일 목록이 비어 있습니다.'
+            : lane === FINAL_LANE
+              ? '확인할 건을 여기로 끌어 놓으세요.'
+              : '이 목록이 비어 있습니다.'
+        return (
+          <OrderLane
+            key={lane}
+            {...laneProps}
+            lane={lane}
+            title={title}
+            items={items}
+            emptyText={emptyText}
+            dropIndex={drop?.lane === lane ? drop.index : null}
+          />
+        )
+      })}
       {orders.length > 0 ? (
         <>
           <div className={styles.orderListActions}>
             <button type="button" className={styles.clearAllBtn} onClick={onToggleSelectAll}>
               {allSelected ? '선택 해제' : '전체 선택'}
             </button>
-            <button type="button" className={styles.pdfBtn} onClick={onPrint}>
-              선택 항목 출력
-            </button>
-            <button type="button" className={styles.clearAllBtn} onClick={onClear}>
-              전체 삭제
-            </button>
+            <div className={styles.orderListActionPair}>
+              <button type="button" className={styles.pdfBtn} onClick={onPrint}>
+                선택 항목 출력
+              </button>
+              <button type="button" className={styles.deleteAllBtn} onClick={onClear}>
+                전체목록 삭제
+              </button>
+            </div>
           </div>
           {printNotice ? <p className={styles.ledgerPwError}>{printNotice}</p> : null}
         </>

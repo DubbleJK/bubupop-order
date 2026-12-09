@@ -1,9 +1,34 @@
 import type { OrderListItem } from '../types'
 
-export type ListLane = 'print' | 'final'
+export const PRINT_LANE = 'print'
+export const FINAL_LANE = 'final'
 
-export function listLaneOf(item: OrderListItem): ListLane {
-  return item.listLane === 'final' ? 'final' : 'print'
+export interface OrderListDef {
+  id: string
+  name: string
+}
+
+export const DEFAULT_ORDER_LISTS: OrderListDef[] = [
+  { id: PRINT_LANE, name: '할일 목록' },
+  { id: FINAL_LANE, name: '최종 목록' },
+]
+
+export function withBuiltinLists(lists: OrderListDef[]): OrderListDef[] {
+  const seen = new Set<string>()
+  const next: OrderListDef[] = []
+  lists.forEach(list => {
+    const name = list.name.trim()
+    if (!name || seen.has(list.id)) return
+    seen.add(list.id)
+    next.push({ id: list.id, name })
+  })
+  const missing = DEFAULT_ORDER_LISTS.filter(list => !seen.has(list.id))
+  return [...missing, ...next]
+}
+
+export function laneKey(item: OrderListItem): string {
+  if (!item.listLane || item.listLane === PRINT_LANE) return PRINT_LANE
+  return item.listLane
 }
 
 function byRank(items: OrderListItem[]): OrderListItem[] {
@@ -20,31 +45,59 @@ function byRank(items: OrderListItem[]): OrderListItem[] {
     .map(row => row.item)
 }
 
-export function splitOrderLanes(items: OrderListItem[]): { print: OrderListItem[]; final: OrderListItem[] } {
-  const print: OrderListItem[] = []
-  const final: OrderListItem[] = []
-  items.forEach(item => (listLaneOf(item) === 'final' ? final : print).push(item))
-  return { print: byRank(print), final: byRank(final) }
+export function laneIdsFor(items: OrderListItem[], extra: OrderListDef[]): string[] {
+  const ids = extra.map(list => list.id)
+  if (!ids.includes(PRINT_LANE)) ids.unshift(PRINT_LANE)
+  if (!ids.includes(FINAL_LANE)) ids.splice(ids.indexOf(PRINT_LANE) + 1, 0, FINAL_LANE)
+  items.forEach(item => {
+    const lane = laneKey(item)
+    if (!ids.includes(lane)) ids.push(lane)
+  })
+  return ids
 }
 
-/** 한 건을 인쇄 목록 또는 최종 목록의 원하는 위치로 옮긴다. 자리가 그대로면 null */
-export function moveOrder(items: OrderListItem[], id: string, lane: ListLane, index: number): OrderListItem[] | null {
-  const { print, final } = splitOrderLanes(items)
-  const fromLane: ListLane = print.some(item => item.id === id) ? 'print' : 'final'
-  const from = fromLane === 'print' ? print : final
+export function groupByLane(items: OrderListItem[], laneIds: string[]): Record<string, OrderListItem[]> {
+  const groups: Record<string, OrderListItem[]> = {}
+  laneIds.forEach(id => {
+    groups[id] = []
+  })
+  items.forEach(item => {
+    const lane = laneKey(item)
+    if (!groups[lane]) groups[lane] = []
+    groups[lane].push(item)
+  })
+  Object.keys(groups).forEach(id => {
+    groups[id] = byRank(groups[id])
+  })
+  return groups
+}
+
+/** 한 건을 원하는 목록의 위치로 옮긴다. 자리가 그대로면 null */
+export function moveOrder(
+  items: OrderListItem[],
+  id: string,
+  lane: string,
+  index: number,
+  extra: OrderListDef[] = []
+): OrderListItem[] | null {
+  const laneIds = laneIdsFor(items, extra)
+  if (!laneIds.includes(lane)) return null
+  const groups = groupByLane(items, laneIds)
+  const fromLane = laneIds.find(key => groups[key].some(item => item.id === id))
+  if (!fromLane) return null
+  const from = groups[fromLane]
   const fromIndex = from.findIndex(item => item.id === id)
-  if (fromIndex < 0) return null
   let toIndex = index
   if (fromLane === lane && fromIndex < toIndex) toIndex -= 1
   toIndex = Math.max(0, toIndex)
   if (fromLane === lane && fromIndex === toIndex) return null
   const moving = from[fromIndex]
-  const nextPrint = print.filter(item => item.id !== id)
-  const nextFinal = final.filter(item => item.id !== id)
-  const dest = lane === 'print' ? nextPrint : nextFinal
+  groups[fromLane] = from.filter(item => item.id !== id)
+  const dest = groups[lane]
   dest.splice(Math.min(toIndex, dest.length), 0, moving)
   const ranked = new Map<string, OrderListItem>()
-  nextPrint.forEach((item, rank) => ranked.set(item.id, { ...item, listLane: 'print', listRank: rank }))
-  nextFinal.forEach((item, rank) => ranked.set(item.id, { ...item, listLane: 'final', listRank: rank }))
+  laneIds.forEach(key => {
+    groups[key].forEach((item, rank) => ranked.set(item.id, { ...item, listLane: key, listRank: rank }))
+  })
   return items.map(item => ranked.get(item.id) ?? item)
 }

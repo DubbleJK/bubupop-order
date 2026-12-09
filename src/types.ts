@@ -103,8 +103,16 @@ export interface OrderListItem {
   paid?: boolean
   /** 작업을 끝내 인쇄 목록에서 뺀 발주서. 가계부 기록은 남는다 */
   completed?: boolean
-  /** 인쇄 목록 또는 나중에 볼 최종 목록 */
-  listLane?: 'print' | 'final'
+  /** 세금계산서 발행 */
+  taxInvoice?: boolean
+  /** 퀵 배송 */
+  quick?: boolean
+  /** 택배 */
+  parcel?: boolean
+  /** 방문 수령 */
+  visitPickup?: boolean
+  /** print, final, 또는 직접 추가한 목록 id */
+  listLane?: string
   /** 같은 목록 안에서의 순서. 작을수록 위 */
   listRank?: number
 }

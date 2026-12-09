@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isShopSessionOpen } from './lib/shopPin'
 import { copyPhrase, loadPhrases, savePhrases, type QuickPhrase } from './lib/quickPhrases'
 import styles from './App.module.css'
 
@@ -7,6 +8,7 @@ function newPhraseId(): string {
 }
 
 export function PhraseDock() {
+  const [ready, setReady] = useState(() => isShopSessionOpen())
   const [open, setOpen] = useState(false)
   const [phrases, setPhrases] = useState<QuickPhrase[]>([])
   const [notice, setNotice] = useState('')
@@ -16,6 +18,18 @@ export function PhraseDock() {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
+    const onOpen = () => setReady(true)
+    const onClose = () => setReady(false)
+    window.addEventListener('bubupop-shop-open', onOpen)
+    window.addEventListener('bubupop-shop-close', onClose)
+    return () => {
+      window.removeEventListener('bubupop-shop-open', onOpen)
+      window.removeEventListener('bubupop-shop-close', onClose)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!ready) return
     let cancel = false
     void loadPhrases().then(next => {
       if (!cancel) setPhrases(next)
@@ -23,7 +37,7 @@ export function PhraseDock() {
     return () => {
       cancel = true
     }
-  }, [])
+  }, [ready])
 
   const closeEditor = () => {
     setEditingId(null)
@@ -77,6 +91,8 @@ export function PhraseDock() {
       '문구를 삭제했습니다.'
     )
   }
+
+  if (!ready) return null
 
   return (
     <>
