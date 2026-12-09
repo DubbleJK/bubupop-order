@@ -1,5 +1,5 @@
-/** 현재 화면: 메인 | 주문방식별 상세 | 발주서 정리 | 월별 가계부 */
-export type Screen = 'main' | 'pop' | 'sticker' | 'dtf' | 'uv' | 'expense' | 'cardbanner' | 'tshirt' | 'summary' | 'ledger'
+/** 현재 화면: 메인 | 주문방식별 상세 | 발주서 정리 | 월별 가계부 | 재고 */
+export type Screen = 'main' | 'pop' | 'sticker' | 'dtf' | 'uv' | 'expense' | 'cardbanner' | 'tshirt' | 'summary' | 'ledger' | 'stock'
 
 /** 주문방식 (메인에서 선택) */
 export type OrderType = 'pop' | 'sticker' | 'dtf' | 'uv' | 'businesscard' | 'banner' | 'tshirt' | 'expense'

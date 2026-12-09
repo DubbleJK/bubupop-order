@@ -8,6 +8,21 @@ dist/
 .env
 .env.local
 .env.*.local
+.env.test
+.env.test.example
+
+# Test-only SQL (never deploy/push to production ops history as required artifacts)
+supabase-test-bootstrap.sql
+supabase-test-seed.sql
+
+# Build / local caches
+tsconfig.tsbuildinfo
+
+# Local DB backups / probes (customer data — keep off GitHub)
+**/Bubupop-Backup/
+**/*-probe*.json
+**/LOCAL-RESTORE-TEST.txt
+**/BACKUP-REPORT.txt
 
 # Editor / OS
 .DS_Store

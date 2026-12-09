@@ -99,6 +99,19 @@ function rowsToOrders(
     })
 }
 
+export async function fetchOrderById(orderId: string): Promise<{ order: OrderListItem | null; error: boolean }> {
+  if (!supabase || !orderId) return { order: null, error: true }
+  const { data, error, hideMoney } = await readOrderRows(table =>
+    supabase!
+      .from(table)
+      .select('order_data, date_key')
+      .eq('id', orderId)
+      .limit(1)
+  )
+  if (error) return { order: null, error: true }
+  return { order: rowsToOrders(data, hideMoney)[0] ?? null, error: false }
+}
+
 /** 해당 날짜의 발주서 목록 조회 */
 export async function fetchOrdersForDate(dateKey: string): Promise<OrderListItem[]> {
   if (!supabase) return []

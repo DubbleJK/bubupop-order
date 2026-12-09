@@ -2,6 +2,8 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { deliveryView, formatKoreanDate, formatOrderText, orderWrittenAt, scheduledDueDay } from './lib/orderFormat'
 import { FINAL_LANE, groupByLane, laneIdsFor, PRINT_LANE, type OrderListDef } from './lib/orderLanes'
 import type { OrderListItem } from './types'
+import { checkPhrase, type CheckRequest } from './lib/inventoryChecks'
+import { OrderCheckList } from './InventoryView'
 import styles from './App.module.css'
 
 function dueLineOf(item: OrderListItem): { text: string; urgent: boolean } {
@@ -29,6 +31,9 @@ function OrderLane({
   onComplete,
   onDelete,
   onDragStart,
+  checks,
+  onSaveCheck,
+  onOpenStock,
 }: {
   lane: string
   title: string
@@ -46,6 +51,9 @@ function OrderLane({
   onComplete: (item: OrderListItem) => void
   onDelete: (id: string) => void
   onDragStart: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void
+  checks: CheckRequest[]
+  onSaveCheck: (row: CheckRequest) => void
+  onOpenStock: (groupId: string, itemId: string | null) => void
 }) {
   return (
     <div className={styles.orderLane} data-lane={lane}>
@@ -85,6 +93,12 @@ function OrderLane({
                   {item.parcel ? <span className={styles.checkMark}>택배</span> : null}
                   {item.visitPickup ? <span className={styles.checkMark}>방문</span> : null}
                 </span>
+                {(() => {
+                  const pending = checks.filter(row => row.sourceOrderId === item.id && row.status === 'pending')
+                  if (pending.length === 0) return null
+                  const extra = pending.length > 1 ? ` 외 ${pending.length - 1}건` : ''
+                  return <span className={styles.orderCheckHint}>{checkPhrase(pending[0])}{extra}</span>
+                })()}
                 <span className={dueLineOf(item).urgent ? styles.orderListDueUrgent : styles.orderListDue}>
                   <span>{dueLineOf(item).text}</span>
                   <span className={styles.orderListToggle}>{expandedId === item.id ? '접기' : '보기'}</span>
@@ -135,6 +149,11 @@ function OrderLane({
                         })
                       : item.fullText || '저장된 내용이 없습니다.'}
                   </pre>
+                  <OrderCheckList
+                    rows={checks.filter(row => row.sourceOrderId === item.id && row.status !== 'cancelled')}
+                    onSave={onSaveCheck}
+                    onOpenStock={onOpenStock}
+                  />
                   {(item.designImages ?? []).length > 0 && (
                     <div className={styles.imagePreview}>
                       {item.designImages.map((src, imgIndex) => (
@@ -171,6 +190,9 @@ export function OrderQueues({
   onClear,
   onMove,
   lists,
+  checks,
+  onSaveCheck,
+  onOpenStock,
 }: {
   orders: OrderListItem[]
   selectedIds: string[]
@@ -190,6 +212,9 @@ export function OrderQueues({
   onClear: () => void
   onMove: (id: string, lane: string, index: number) => void
   lists: OrderListDef[]
+  checks: CheckRequest[]
+  onSaveCheck: (row: CheckRequest) => void
+  onOpenStock: (groupId: string, itemId: string | null) => void
 }) {
   const dragId = useRef<string | null>(null)
   const dropRef = useRef<{ lane: string; index: number } | null>(null)
@@ -254,6 +279,9 @@ export function OrderQueues({
     onComplete,
     onDelete,
     onDragStart: startDrag,
+    checks,
+    onSaveCheck,
+    onOpenStock,
   }
 
   return (

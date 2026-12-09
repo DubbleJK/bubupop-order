@@ -1,11 +1,17 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { supabase } from './lib/supabase'
-import { getDateKey, fetchOpenOrders, fetchOrdersForMonth, insertOrder, deleteOrder, updateOrder, saveOrderAmount, orderDateKey, mergeMonthOrders, pingOrders } from './lib/orderSync'
+import { getDateKey, fetchOpenOrders, fetchOrderById, fetchOrdersForMonth, insertOrder, deleteOrder, updateOrder, saveOrderAmount, orderDateKey, mergeMonthOrders, pingOrders } from './lib/orderSync'
 import { getLedgerSession, matchesSharedLedgerPassword } from './lib/ledgerPassword'
-import { changeShopPin, isShopSessionOpen, matchesShopPin } from './lib/shopPin'
+import { changeShopPin, isShopSessionOpen, lockShopSession, matchesShopPin, newPinAccepted, shopPinMessage } from './lib/shopPin'
+import { applyShopToken, readShopToken } from './lib/shopSession'
+import { clearOrderDraft, draftHasContent, readOrderDraft, writeOrderDraft, type OrderDraft } from './lib/orderDraft'
+import { deleteJobId, dropCheckJobs, readCheckQueue, saveJobId, upsertCheckJob, writeCheckQueue, type CheckJob } from './lib/checkQueue'
 import { ORDER_TYPE_LABELS, buildOrdersPrintHtml, compactBlock, dateFromKey, dateKeyFromDate, formatOrderText, orderIsExpense, resolveDelivery, scheduledDueDay, signedExpenseAmount, storedDueLabel, tshirtSizeNote } from './lib/orderFormat'
 import { LedgerView, currentMonthKey, shiftMonth } from './LedgerView'
+import { InventoryView, ShopNav } from './InventoryView'
 import { OrderQueues } from './OrderQueues'
+import { stockTabAlert, type CheckRequest, type StockTabAlert } from './lib/inventoryChecks'
+import { applyOrderEvent, cancelPendingChecks, emptyInventory, loadInventory, loadStockAlert, saveRequest, subscribeInventory, type InventorySnapshot } from './lib/inventorySync'
 import { ProofDialog } from './ProofDialog'
 import { moveOrder, withBuiltinLists, type OrderListDef } from './lib/orderLanes'
 import { loadOrderLists, saveOrderLists } from './lib/orderLists'
@@ -51,7 +57,10 @@ const initialTshirt: TshirtItem = {
 }
 
 function App() {
-  const [screen, setScreen] = useState<Screen>('main')
+  const [screen, setScreen] = useState<Screen>(() => /^#stock(?:\/group\/[^/?#]+)?$/.test(window.location.hash) ? 'stock' : 'main')
+  const screenRef = useRef(screen)
+  screenRef.current = screen
+  const [stockReturn, setStockReturn] = useState<Screen>('main')
   const [ordererName, setOrdererName] = useState('')
   const [orderChannel, setOrderChannel] = useState('')
   const [deliveryDate, setDeliveryDate] = useState('')
@@ -119,6 +128,18 @@ function App() {
   const [listEditOpen, setListEditOpen] = useState(false)
   const [newListName, setNewListName] = useState('')
   const [listEditError, setListEditError] = useState('')
+  const [inventory, setInventory] = useState<InventorySnapshot>(emptyInventory())
+  const [stockGroupId, setStockGroupId] = useState('')
+  const [stockItemId, setStockItemId] = useState<string | null>(null)
+  const [stockNotice, setStockNotice] = useState('')
+  const [stockSyncedAt, setStockSyncedAt] = useState('')
+  const [stockLink, setStockLink] = useState<'ok' | 'error' | 'auth' | 'missing' | ''>('')
+  const [tabAlert, setTabAlert] = useState<StockTabAlert>({ tone: 'default', count: 0 })
+  const [pinFailures, setPinFailures] = useState<number | null>(null)
+  const [draftOffer, setDraftOffer] = useState<OrderDraft | null>(null)
+  const [checkJobs, setCheckJobs] = useState<CheckJob[]>(() => readCheckQueue())
+  const checkJobsRef = useRef(checkJobs)
+  checkJobsRef.current = checkJobs
 
   /** 완료하지 않은 발주서를 인쇄 목록으로 불러오고, 서버가 응답하는지도 확인 */
   useEffect(() => {
@@ -135,14 +156,34 @@ function App() {
       setSyncState(error ? 'error' : 'on')
       if (!error) setOrderList(orders)
     })
+    const refreshInventory = () => {
+      void loadInventory().then(snap => {
+        if (cancel) return
+        if (snap.authExpired) {
+          setStockLink('auth')
+          setShopOpen(false)
+          window.dispatchEvent(new Event('bubupop-shop-close'))
+          return
+        }
+        setStockSyncedAt(new Date().toISOString())
+        setStockLink(snap.missing ? 'missing' : snap.error ? 'error' : 'ok')
+        if (!snap.error) setTabAlert(stockTabAlert(snap.items))
+        setInventory(prev => (snap.error && (prev.items.length > 0 || prev.requests.length > 0) ? prev : snap))
+      })
+    }
+    refreshInventory()
+    const unsubscribeInventory = subscribeInventory(refreshInventory)
     const onFocus = () => {
+      if (document.visibilityState === 'hidden') return
       pingOrders().then(ok => {
         if (!cancel) setSyncState(ok ? 'on' : 'error')
       })
+      refreshInventory()
     }
     window.addEventListener('focus', onFocus)
     return () => {
       cancel = true
+      unsubscribeInventory()
       window.removeEventListener('focus', onFocus)
     }
   }, [shopOpen])
@@ -173,6 +214,206 @@ function App() {
   const goMain = useCallback(() => {
     setScreen('main')
   }, [])
+
+  const sessionBoot = useRef(false)
+  if (!sessionBoot.current) {
+    sessionBoot.current = true
+    if (isShopSessionOpen()) applyShopToken(readShopToken() || null)
+  }
+
+  const refreshInventory = useCallback(() => {
+    void loadInventory().then(snap => {
+      if (snap.authExpired) {
+        setStockLink('auth')
+        setShopOpen(false)
+        window.dispatchEvent(new Event('bubupop-shop-close'))
+        return
+      }
+      setStockSyncedAt(new Date().toISOString())
+      setStockLink(snap.missing ? 'missing' : snap.error ? 'error' : 'ok')
+      if (!snap.error) setTabAlert(stockTabAlert(snap.items))
+      setInventory(prev => (snap.error && (prev.items.length > 0 || prev.requests.length > 0) ? prev : snap))
+    })
+  }, [])
+
+  const refreshStockAlert = useCallback(() => {
+    void loadStockAlert().then(alert => {
+      if (alert.authExpired) {
+        setStockLink('auth')
+        setShopOpen(false)
+        window.dispatchEvent(new Event('bubupop-shop-close'))
+        return
+      }
+      setStockSyncedAt(new Date().toISOString())
+      setStockLink(alert.missing ? 'missing' : alert.error ? 'error' : 'ok')
+      if (alert.missing || alert.error) return
+      setTabAlert(alert.urgent > 0
+        ? { tone: 'urgent', count: alert.urgent }
+        : alert.reserved > 0
+          ? { tone: 'reserved', count: alert.reserved }
+          : { tone: 'default', count: 0 })
+    })
+  }, [])
+
+  const rememberCheckFailure = useCallback((job: CheckJob) => {
+    setCheckJobs(prev => {
+      const next = upsertCheckJob(prev, job)
+      writeCheckQueue(next)
+      return next
+    })
+  }, [])
+
+  const retryChecks = useCallback(async () => {
+    if (!isShopSessionOpen()) return
+    let next = checkJobsRef.current
+    if (next.length === 0) return
+    for (const job of [...next]) {
+      if (job.kind === 'delete') {
+        const result = await cancelPendingChecks(job.orderId)
+        if (result === 'ok') next = dropCheckJobs(next, job.orderId)
+        continue
+      }
+      const loaded = await fetchOrderById(job.orderId)
+      if (loaded.error) continue
+      if (!loaded.order) {
+        next = dropCheckJobs(next, job.orderId)
+        continue
+      }
+      const saved = await applyOrderEvent(loaded.order, 'save')
+      if (saved !== 'ok') continue
+      if (job.alsoComplete) {
+        const finished = await applyOrderEvent(loaded.order, 'complete')
+        if (finished !== 'ok') continue
+      }
+      next = dropCheckJobs(next, job.orderId)
+    }
+    writeCheckQueue(next)
+    setCheckJobs(next)
+    if (next.length === 0) setStockNotice('')
+    else setStockNotice('아직 전달되지 않은 재고 확인 요청이 있습니다. 발주서는 그대로입니다.')
+    refreshInventory()
+  }, [refreshInventory])
+
+  const syncSavedOrder = useCallback((item: OrderListItem) => {
+    void applyOrderEvent(item, 'save').then(async saved => {
+      if (saved !== 'ok') {
+        rememberCheckFailure({
+          id: saveJobId(item.id),
+          kind: 'save',
+          orderId: item.id,
+          alsoComplete: Boolean(item.completed),
+          failedAt: new Date().toISOString(),
+          message: saved,
+          attempts: 1,
+        })
+        setStockNotice(saved === 'missing'
+          ? '재고 표가 아직 없어 확인 요청을 보류했습니다. 발주서는 저장되었습니다.'
+          : '재고 확인 요청을 보내지 못했습니다. 발주서는 저장되었습니다.')
+        return
+      }
+      if (item.completed) {
+        const finished = await applyOrderEvent(item, 'complete')
+        if (finished !== 'ok') {
+          rememberCheckFailure({
+            id: saveJobId(item.id),
+            kind: 'save',
+            orderId: item.id,
+            alsoComplete: true,
+            failedAt: new Date().toISOString(),
+            message: finished,
+            attempts: 1,
+          })
+          setStockNotice('작업 완료 확인 요청을 보내지 못했습니다. 완료 처리는 반영되었습니다.')
+          return
+        }
+      }
+      setCheckJobs(prev => {
+        const next = dropCheckJobs(prev, item.id)
+        writeCheckQueue(next)
+        return next
+      })
+      setStockNotice('')
+      refreshInventory()
+    })
+  }, [refreshInventory, rememberCheckFailure])
+
+  const syncCompletedOrder = useCallback((item: OrderListItem) => {
+    void applyOrderEvent(item, 'complete').then(result => {
+      if (result !== 'ok') {
+        rememberCheckFailure({
+          id: saveJobId(item.id),
+          kind: 'save',
+          orderId: item.id,
+          alsoComplete: true,
+          failedAt: new Date().toISOString(),
+          message: result,
+          attempts: 1,
+        })
+        setStockNotice('재고 확인 요청을 보내지 못했습니다. 완료 처리는 반영되었습니다.')
+        return
+      }
+      setCheckJobs(prev => {
+        const next = dropCheckJobs(prev, item.id)
+        writeCheckQueue(next)
+        return next
+      })
+      refreshInventory()
+    })
+  }, [refreshInventory, rememberCheckFailure])
+
+  const syncDeletedOrder = useCallback((id: string) => {
+    void cancelPendingChecks(id).then(result => {
+      if (result !== 'ok') {
+        rememberCheckFailure({
+          id: deleteJobId(id),
+          kind: 'delete',
+          orderId: id,
+          failedAt: new Date().toISOString(),
+          message: result,
+          attempts: 1,
+        })
+        setStockNotice('재고 확인 요청을 취소하지 못했습니다. 발주서는 지워졌습니다.')
+        return
+      }
+      setCheckJobs(prev => {
+        const next = dropCheckJobs(prev, id)
+        writeCheckQueue(next)
+        return next
+      })
+      refreshInventory()
+    })
+  }, [refreshInventory, rememberCheckFailure])
+
+  const rememberStockReturn = useCallback(() => {
+    const from = screenRef.current
+    setStockReturn(from === 'stock' ? 'main' : from)
+  }, [])
+
+  const openStock = useCallback((groupId: string, itemId: string | null) => {
+    rememberStockReturn()
+    setStockGroupId(groupId)
+    setStockItemId(itemId)
+    setScreen('stock')
+  }, [rememberStockReturn])
+
+  const openStockScreen = useCallback(() => {
+    rememberStockReturn()
+    setStockGroupId('')
+    setStockItemId(null)
+    setScreen('stock')
+  }, [rememberStockReturn])
+
+  const leaveStock = useCallback(() => {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+    setScreen(stockReturn === 'stock' ? 'main' : stockReturn)
+  }, [stockReturn])
+
+  const saveCheck = useCallback((row: CheckRequest) => {
+    void saveRequest(row).then(result => {
+      if (result === 'error') setStockNotice('확인 상태를 저장하지 못했습니다.')
+      else refreshInventory()
+    })
+  }, [refreshInventory])
 
   const pushCurrentToOrderBlocks = useCallback(() => {
     if (!orderType) return
@@ -292,7 +533,172 @@ function App() {
     setVisitPickup(false)
     setEditingPrependNextBlock(false)
     setFormError('')
+    clearOrderDraft()
+    setDraftOffer(null)
   }, [])
+
+  const acceptDraft = useCallback(() => {
+    const draft = draftOffer
+    if (!draft) return
+    setOrdererName(draft.ordererName || '')
+    setOrderChannel(draft.orderChannel || '')
+    setDeliveryDate(draft.deliveryDate || '')
+    setDeliveryDateOther(draft.deliveryDateOther || '')
+    setOrderType(draft.orderType ?? null)
+    setOrderBlocks(draft.orderBlocks || [])
+    setPopItems(draft.popItems || [])
+    setStickerItems(draft.stickerItems || [])
+    setDtfItems(draft.dtfItems || [])
+    setUvItems(draft.uvItems || [])
+    setCardBannerItems(draft.cardBannerItems || [])
+    setTshirtItem(draft.tshirtItem || initialTshirt)
+    setExpenseContent(draft.expenseContent || '')
+    setExpenseAmount(draft.expenseAmount || '')
+    setMemo(draft.memo || '')
+    setQuoteAmountInput(draft.quoteAmountInput || '')
+    setPaidNow(Boolean(draft.paidNow))
+    setTaxInvoice(Boolean(draft.taxInvoice))
+    setQuick(Boolean(draft.quick))
+    setParcel(Boolean(draft.parcel))
+    setVisitPickup(Boolean(draft.visitPickup))
+    setEditingOrderId(draft.editingOrderId)
+    setEditingDateKey(draft.editingDateKey)
+    setDueDateInput(draft.dueDateInput || '')
+    setOriginalDueDate(draft.originalDueDate || '')
+    setDueDateTouched(Boolean(draft.dueDateTouched))
+    setAmountTouched(Boolean(draft.amountTouched))
+    setPaidTouched(Boolean(draft.paidTouched))
+    setEditingPrependNextBlock(Boolean(draft.editingPrependNextBlock))
+    const screens: Screen[] = ['main', 'pop', 'sticker', 'dtf', 'uv', 'expense', 'cardbanner', 'tshirt', 'summary', 'ledger', 'stock']
+    setScreen(screens.includes(draft.screen as Screen) ? draft.screen as Screen : 'main')
+    if (draft.imagesOmitted) setImageNotice('시안 이미지가 커서 임시 저장에서 빠졌습니다. 시안은 다시 올려 주세요.')
+    setDraftOffer(null)
+  }, [draftOffer])
+
+  useEffect(() => {
+    if (!shopOpen) return
+    setDraftOffer(readOrderDraft())
+  }, [shopOpen])
+
+  useEffect(() => {
+    const lock = () => {
+      void lockShopSession()
+      clearOrderDraft()
+      setDraftOffer(null)
+      setCheckJobs([])
+      clearDraft()
+    }
+    window.addEventListener('bubupop-shop-close', lock)
+    return () => window.removeEventListener('bubupop-shop-close', lock)
+  }, [clearDraft])
+
+  useEffect(() => {
+    if (!shopOpen || draftOffer) return
+    const timer = window.setTimeout(() => {
+      const draft: OrderDraft = {
+        savedAt: new Date().toISOString(),
+        screen,
+        ordererName,
+        orderChannel,
+        deliveryDate,
+        deliveryDateOther,
+        orderType,
+        orderBlocks,
+        popItems,
+        stickerItems,
+        dtfItems,
+        uvItems,
+        cardBannerItems,
+        tshirtItem,
+        expenseContent,
+        expenseAmount,
+        memo,
+        quoteAmountInput,
+        paidNow,
+        taxInvoice,
+        quick,
+        parcel,
+        visitPickup,
+        editingOrderId,
+        editingDateKey,
+        dueDateInput,
+        originalDueDate,
+        dueDateTouched,
+        amountTouched,
+        paidTouched,
+        editingPrependNextBlock,
+      }
+      if (!draftHasContent(draft)) return
+      if (writeOrderDraft(draft) === 'trimmed') setImageNotice('시안 이미지가 커서 임시 저장에서 빠졌습니다.')
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [
+    shopOpen, draftOffer, screen, ordererName, orderChannel, deliveryDate, deliveryDateOther, orderType,
+    orderBlocks, popItems, stickerItems, dtfItems, uvItems, cardBannerItems, tshirtItem, expenseContent,
+    expenseAmount, memo, quoteAmountInput, paidNow, taxInvoice, quick, parcel, visitPickup, editingOrderId,
+    editingDateKey, dueDateInput, originalDueDate, dueDateTouched, amountTouched, paidTouched, editingPrependNextBlock,
+  ])
+
+  useEffect(() => {
+    if (!isShopSessionOpen()) void lockShopSession()
+  }, [])
+
+  useEffect(() => {
+    if (!shopOpen) return
+    const jobs = readCheckQueue()
+    checkJobsRef.current = jobs
+    setCheckJobs(jobs)
+    void retryChecks()
+  }, [shopOpen, retryChecks])
+
+  useEffect(() => {
+    if (!shopOpen) return
+    let timer = 0
+    const hidden = () => document.visibilityState === 'hidden'
+    const run = () => {
+      if (hidden()) return
+      if (screenRef.current === 'stock') void refreshInventory()
+      else void refreshStockAlert()
+    }
+    const arm = () => {
+      window.clearInterval(timer)
+      if (hidden()) return
+      timer = window.setInterval(run, screenRef.current === 'stock' ? 8000 : 30000)
+    }
+    arm()
+    const onVisible = () => {
+      if (hidden()) {
+        window.clearInterval(timer)
+        return
+      }
+      run()
+      arm()
+    }
+    const onOnline = () => {
+      run()
+      void retryChecks()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [shopOpen, screen, refreshInventory, refreshStockAlert, retryChecks])
+
+  useEffect(() => {
+    if (!pinOpen || !supabase) return
+    let cancel = false
+    void supabase.rpc('shop_auth_report').then(({ data, error }) => {
+      if (cancel || error || !data || typeof data !== 'object') return
+      const count = Number((data as { failures15m?: unknown }).failures15m)
+      if (Number.isFinite(count)) setPinFailures(count)
+    })
+    return () => {
+      cancel = true
+    }
+  }, [pinOpen])
 
   const cancelEdit = useCallback(() => {
     clearDraft()
@@ -348,11 +754,12 @@ function App() {
       return
     }
     setOrderList(prev => prev.filter(order => order.id !== newItem.id))
+    syncSavedOrder(newItem)
     setListAddMessage('지출이 가계부에 마이너스로 기록되었습니다.')
     setTimeout(() => setListAddMessage(''), 2500)
     clearDraft()
     setScreen('main')
-  }, [savingOrder, expenseContent, expenseAmount, editingDateKey, editingOrderId, clearDraft])
+  }, [savingOrder, expenseContent, expenseAmount, editingDateKey, editingOrderId, clearDraft, syncSavedOrder])
 
   const generateOrder = useCallback(async () => {
     if (savingOrder) return
@@ -466,6 +873,7 @@ function App() {
       return exists ? prev.map(order => (order.id === newItem.id ? newItem : order)) : [...prev, newItem]
     })
     setSaveNotice('')
+    syncSavedOrder(newItem)
     setListAddMessage(editingOrderId ? '수정한 내용이 저장되었습니다.' : '목록에 추가되었습니다.')
     setTimeout(() => setListAddMessage(''), 2000)
     clearDraft()
@@ -492,6 +900,7 @@ function App() {
     parcel,
     visitPickup,
     clearDraft,
+    syncSavedOrder,
   ])
 
   const removeOrderFromList = useCallback((id: string) => {
@@ -504,13 +913,14 @@ function App() {
       setExpandedOrderId(prev => (prev === id ? null : prev))
       setSelectedOrderIds(prev => prev.filter(value => value !== id))
       setOrderList(prev => prev.filter(item => item.id !== id))
+      syncDeletedOrder(id)
       if (editingOrderId === id) {
         setEditingOrderId(null)
         setEditingDateKey(null)
       }
       setSaveNotice('')
     })
-  }, [editingOrderId])
+  }, [editingOrderId, syncDeletedOrder])
 
   const startEditOrder = useCallback((item: OrderListItem) => {
     if (!item.orderBlocks?.length) return
@@ -639,11 +1049,12 @@ function App() {
     void Promise.all(orderList.map(async item => ({ id: item.id, ok: await deleteOrder(item.id) }))).then(results => {
       const failed = new Set(results.filter(result => !result.ok).map(result => result.id))
       setOrderList(prev => prev.filter(item => failed.has(item.id)))
+      results.filter(result => result.ok).forEach(result => syncDeletedOrder(result.id))
       setSelectedOrderIds(prev => prev.filter(id => failed.has(id)))
       setSaveNotice(failed.size ? '일부 발주서를 서버에서 지우지 못했습니다. 남은 건은 목록에 그대로 둡니다.' : '')
       if (failed.size) setSyncState('error')
     })
-  }, [orderList])
+  }, [orderList, syncDeletedOrder])
 
   const completeOrder = useCallback((item: OrderListItem) => {
     if (!window.confirm('할일 목록에서 뺄까요? 가계부 기록은 그대로 남습니다.')) return
@@ -655,11 +1066,12 @@ function App() {
         return
       }
       setOrderList(prev => prev.filter(order => order.id !== item.id))
+      syncCompletedOrder(next)
       setSelectedOrderIds(prev => prev.filter(id => id !== item.id))
       setLedgerOrders(prev => prev.map(order => (order.id === item.id ? next : order)))
       setSaveNotice('')
     })
-  }, [])
+  }, [syncCompletedOrder])
 
   const toggleSelected = useCallback((id: string) => {
     setPrintNotice('')
@@ -676,10 +1088,11 @@ function App() {
       }
       setLedgerOrders(prev => prev.filter(order => order.id !== item.id))
       setOrderList(prev => prev.filter(order => order.id !== item.id))
+      syncDeletedOrder(item.id)
       setSelectedOrderIds(prev => prev.filter(id => id !== item.id))
       setExpandedOrderId(prev => (prev === item.id ? null : prev))
     })
-  }, [])
+  }, [syncDeletedOrder])
 
   const saveOrderMoney = useCallback((item: OrderListItem, patch: { quoteAmount?: number | null; paid?: boolean }) => {
     const nextPatch = { ...patch }
@@ -814,7 +1227,7 @@ function App() {
     const result = { ok: await matchesShopPin(password) }
     setGateChecking(false)
     if (!result.ok) {
-      setGateError('비밀번호가 맞지 않습니다.')
+      setGateError(shopPinMessage() || '비밀번호가 맞지 않습니다.')
       return
     }
     setGatePassword('')
@@ -836,22 +1249,30 @@ function App() {
       setPinError('바꿀 비밀번호가 서로 다릅니다.')
       return
     }
+    if (!newPinAccepted(next)) {
+      setPinError('새 비밀번호는 6자리 이상으로 정해 주세요.')
+      return
+    }
     setPinSaving(true)
     setPinError('')
     const result = await changeShopPin(current, next)
     setPinSaving(false)
     if (result === 'wrong') {
-      setPinError('기존 비밀번호가 맞지 않습니다.')
+      setPinError(shopPinMessage() || '기존 비밀번호가 맞지 않습니다.')
+      return
+    }
+    if (result === 'short') {
+      setPinError(shopPinMessage() || '새 비밀번호는 6자리 이상으로 정해 주세요.')
       return
     }
     if (result === 'save') {
-      setPinError('비밀번호를 서버에 저장하지 못했습니다.')
+      setPinError(shopPinMessage() || '비밀번호를 서버에 저장하지 못했습니다.')
       return
     }
     setPinCurrent('')
     setPinNext('')
     setPinAgain('')
-    setPinNotice('비밀번호를 바꿨습니다. 다음부터는 새 비밀번호로 들어갑니다.')
+    setPinNotice('비밀번호를 바꿨습니다. 다른 기기는 다시 로그인합니다.')
   }
 
   const keptDueKey = editingOrderId ? (dueDateTouched ? dueDateInput.trim() : originalDueDate) : ''
@@ -897,6 +1318,16 @@ function App() {
     </section>
   )
 
+  const stockSyncText = stockLink === 'auth'
+    ? '로그인이 만료되었습니다. 다시 들어가 주세요.'
+    : stockLink === 'error'
+      ? '재고 연결 실패'
+      : stockLink === 'missing'
+        ? '재고 표가 아직 없습니다.'
+        : stockSyncedAt
+          ? `재고 마지막 확인 ${new Date(stockSyncedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`
+          : ''
+
   if (!shopOpen) {
     return (
       <div className={styles.wrapper}>
@@ -917,6 +1348,8 @@ function App() {
             autoFocus
             autoComplete="current-password"
           />
+          <p className={styles.hint}>6자리 이상을 권장합니다. 지금 쓰는 비밀번호로 들어간 뒤 바꿔 주세요.</p>
+          {stockLink === 'auth' ? <p className={styles.ledgerPwError}>로그인이 만료되었습니다. 다시 들어가 주세요.</p> : null}
           <button type="submit" className={`${styles.pdfBtn} ${styles.gateSubmit}`} disabled={gateChecking}>
             {gateChecking ? '확인 중' : '들어가기'}
           </button>
@@ -944,11 +1377,44 @@ function App() {
     )
   }
 
+  if (screen === 'stock') {
+    return (
+      <InventoryView
+        snapshot={inventory}
+        groupId={stockGroupId}
+        focusItemId={stockItemId}
+        onGroup={setStockGroupId}
+        onFocusItem={setStockItemId}
+        onChanged={refreshInventory}
+        onOrders={leaveStock}
+        pendingChecks={checkJobs.length}
+        onRetryChecks={() => { void retryChecks() }}
+        syncLabel={stockSyncText}
+      />
+    )
+  }
+
   if (screen === 'main') {
     return (
       <div className={styles.wrapper}>
         {proofLayer}
         <h1 className={styles.title}>발주서 발행기</h1>
+        <ShopNav alert={tabAlert} current="orders" onOrders={goMain} onStock={openStockScreen} />
+        {draftOffer ? (
+          <div className={styles.editBanner}>
+            <p>작성 중이던 발주서가 있습니다. 고객 정보는 이 브라우저에만 12시간 보관됩니다.</p>
+            <button type="button" className={styles.ledgerMonthBtn} onClick={acceptDraft}>이어하기</button>
+            <button type="button" className={styles.ledgerMonthBtn} onClick={() => { clearOrderDraft(); setDraftOffer(null) }}>지우기</button>
+          </div>
+        ) : null}
+        {checkJobs.length > 0 ? (
+          <p className={styles.stockHint}>
+            재고 확인 요청 {checkJobs.length}건이 서버에 전달되지 않았습니다. 발주서는 그대로입니다.
+            <button type="button" className={styles.ledgerMonthBtn} onClick={() => { void retryChecks() }}>다시 시도</button>
+          </p>
+        ) : null}
+        {stockNotice ? <p className={styles.stockHint}>{stockNotice}</p> : null}
+        {stockSyncText ? <p className={styles.stockHint}>{stockSyncText}</p> : null}
         <p
           className={
             syncState === 'on' ? styles.syncBadge : syncState === 'error' ? styles.syncBadgeError : styles.syncBadgeOff
@@ -1094,6 +1560,9 @@ function App() {
           onClear={clearOrderList}
           onMove={moveOrderInLists}
           lists={orderLists}
+          checks={inventory.requests}
+          onSaveCheck={saveCheck}
+          onOpenStock={openStock}
         />
 
         {askLedgerPw ? (
@@ -1195,6 +1664,8 @@ function App() {
               placeholder="바꿀 비밀번호 한 번 더"
               autoComplete="new-password"
             />
+            <p className={styles.hint}>새 비밀번호는 6자리 이상입니다. 바꾸면 다른 기기는 다시 로그인합니다.</p>
+            {pinFailures != null ? <p className={styles.hint}>최근 15분 로그인 실패 {pinFailures}건</p> : null}
             {pinError ? <p className={styles.ledgerPwError}>{pinError}</p> : null}
             {pinNotice ? <p className={styles.hint}>{pinNotice}</p> : null}
             <button type="submit" className={styles.ledgerMonthBtn} disabled={pinSaving}>
@@ -1261,6 +1732,7 @@ function App() {
       <div className={`${styles.wrapper} ${styles.wrapperWide} ${styles.wrapperWithFixed}`}>
         <div className={styles.fixedHeader}>
           <button type="button" className={styles.backBtn} onClick={goMain}>← 메인화면</button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
         <div className={styles.screenHeader}>
           <h1 className={styles.screenTitle}>POP</h1>
@@ -1350,6 +1822,7 @@ function App() {
       <div className={`${styles.wrapper} ${styles.wrapperWide} ${styles.wrapperWithFixed}`}>
         <div className={styles.fixedHeader}>
           <button type="button" className={styles.backBtn} onClick={goMain}>← 메인화면</button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
         <div className={styles.screenHeader}>
           <h1 className={styles.screenTitle}>스티커</h1>
@@ -1434,6 +1907,7 @@ function App() {
       <div className={`${styles.wrapper} ${styles.wrapperWide} ${styles.wrapperWithFixed}`}>
         <div className={styles.fixedHeader}>
           <button type="button" className={styles.backBtn} onClick={goMain}>← 메인화면</button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
         <div className={styles.screenHeader}>
           <h1 className={styles.screenTitle}>DTF</h1>
@@ -1490,6 +1964,7 @@ function App() {
       <div className={`${styles.wrapper} ${styles.wrapperWide} ${styles.wrapperWithFixed}`}>
         <div className={styles.fixedHeader}>
           <button type="button" className={styles.backBtn} onClick={goMain}>← 메인화면</button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
         <div className={styles.screenHeader}>
           <h1 className={styles.screenTitle}>UV출력물</h1>
@@ -1546,6 +2021,7 @@ function App() {
       <div className={`${styles.wrapper} ${styles.wrapperWide} ${styles.wrapperWithFixed}`}>
         <div className={styles.fixedHeader}>
           <button type="button" className={styles.backBtn} onClick={goMain}>← 메인화면</button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
         <div className={styles.screenHeader}>
           <h1 className={styles.screenTitle}>지출</h1>
@@ -1584,6 +2060,7 @@ function App() {
       <div className={`${styles.wrapper} ${styles.wrapperWide} ${styles.wrapperWithFixed}`}>
         <div className={styles.fixedHeader}>
           <button type="button" className={styles.backBtn} onClick={goMain}>← 메인화면</button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
         <div className={styles.screenHeader}>
           <h1 className={styles.screenTitle}>{orderType ? ORDER_TYPE_LABELS[orderType] : '명함·배너'}</h1>
@@ -1640,6 +2117,7 @@ function App() {
       <div className={`${styles.wrapper} ${styles.wrapperWide} ${styles.wrapperWithFixed}`}>
         <div className={styles.fixedHeader}>
           <button type="button" className={styles.backBtn} onClick={goMain}>← 메인화면</button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
         <div className={styles.screenHeader}>
           <h1 className={styles.screenTitle}>티셔츠</h1>
@@ -1744,6 +2222,7 @@ function App() {
           <button type="button" className={styles.backBtn} onClick={() => setScreen(orderType === 'businesscard' || orderType === 'banner' ? 'cardbanner' : (orderType ?? 'main'))}>
             ← 이전
           </button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
 
         {dueDateEditor}
@@ -1825,6 +2304,9 @@ function App() {
           onClear={clearOrderList}
           onMove={moveOrderInLists}
           lists={orderLists}
+          checks={inventory.requests}
+          onSaveCheck={saveCheck}
+          onOpenStock={openStock}
         />
       </div>
     )
@@ -1838,6 +2320,7 @@ function App() {
           <button type="button" className={styles.backBtn} onClick={() => setScreen('tshirt')}>
             ← 이전
           </button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
 
         {dueDateEditor}
@@ -1919,6 +2402,9 @@ function App() {
           onClear={clearOrderList}
           onMove={moveOrderInLists}
           lists={orderLists}
+          checks={inventory.requests}
+          onSaveCheck={saveCheck}
+          onOpenStock={openStock}
         />
       </div>
     )
@@ -1929,6 +2415,7 @@ function App() {
       <div className={`${styles.wrapper} ${styles.wrapperWide} ${styles.wrapperWithFixed}`}>
         <div className={styles.fixedHeader}>
           <button type="button" className={styles.backBtn} onClick={goMain}>← 메인화면</button>
+          <button type="button" className={styles.backBtn} onClick={openStockScreen}>재고 보기</button>
         </div>
         <p className={styles.instruction}>주문 제품을 선택한 후 발주서로 정리하기를 이용해 주세요.</p>
       </div>

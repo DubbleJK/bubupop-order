@@ -462,6 +462,7 @@
 }
 
 .backBtn {
+  min-height: 44px;
   padding: 8px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1944,3 +1945,604 @@
   display: block;
   margin-bottom: 8px;
 }
+
+.shopNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 14px;
+}
+
+.shopTab,
+.shopTabOn,
+.shopTabUrgent,
+.shopTabReserved {
+  min-height: 44px;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-weight: 700;
+  animation: none;
+  transition: none;
+}
+
+.shopTab {
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text);
+}
+
+.shopTabOn {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.shopTabUrgent {
+  border: 1px solid #9f1239;
+  background: #fff1f2;
+  color: #9f1239;
+}
+
+.shopTabReserved {
+  border: 1px solid #9a3412;
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.stockPage {
+  max-width: min(1100px, 100%);
+  align-items: stretch;
+  text-align: left;
+  padding: 16px 16px 72px;
+  gap: 12px;
+}
+
+.stockSummary,
+.stockHint,
+.stockSub {
+  width: 100%;
+  margin: 0 0 8px;
+  text-align: left;
+}
+
+.stockHint,
+.stockSub {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.stockTop,
+.stockTitleRow,
+.stockTools,
+.stockSection,
+.stockInfoCard {
+  width: 100%;
+}
+
+.stockTopRow,
+.stockTitleRow,
+.stockHead,
+.stockInline,
+.stockTopActions,
+.stockCardTop,
+.stockQtyRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
+.stockTopRow {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.stockTitle {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.stockSync {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.stockMetricGrid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stockMetric {
+  min-height: 88px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+  padding: 12px 14px;
+  text-align: left;
+  display: grid;
+  gap: 6px;
+  align-content: space-between;
+}
+
+.stockMetricLabel {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.stockMetricValue {
+  font-size: 1.8rem;
+  line-height: 1;
+  font-weight: 800;
+}
+
+.stockMetricUrgent {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.stockMetricSoon {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.stockMetricOrdering {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #a16207;
+}
+
+.stockMetricRequest {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.stockMetricQuiet {
+  opacity: 0.72;
+  background: #fff;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.stockOkLine {
+  margin: 0;
+  width: 100%;
+  color: #166534;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.stockSearch {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 14px;
+  font-size: 16px;
+  background: #fff;
+}
+
+.stockTabs,
+.stockChips {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.stockTab,
+.stockTabOn,
+.stockChip,
+.stockChipOn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #fff;
+  padding: 0 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stockTabOn,
+.stockChipOn {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.stockSectionTitle {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.stockInfoCard,
+.stockEmpty,
+.stockOrderBox,
+.stockDetail {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.stockEmpty {
+  justify-items: start;
+}
+
+.stockList {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  width: 100%;
+  display: grid;
+  gap: 12px;
+}
+
+.stockItem,
+.stockItemFocus,
+.stockUrgent,
+.stockSoon,
+.stockOrdering,
+.orderCheck {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+}
+
+.stockItemFocus {
+  outline: 2px solid var(--accent);
+}
+
+.stockUrgent {
+  border-color: #f87171;
+}
+
+.stockSoon {
+  border-color: #fb923c;
+}
+
+.stockOrdering {
+  border-color: #fbbf24;
+}
+
+.stockCardTop {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.stockItemName {
+  display: block;
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.stockMeta {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.stockBadge {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #e8f5e9;
+  color: #0a6b0a;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 6px 10px;
+}
+
+.stockQtyRow {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.stockQtyBtn {
+  width: 48px;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: #f8faf8;
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.stockQtyValue {
+  min-width: 72px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+
+.stockQtyValue strong {
+  font-size: 1.55rem;
+  line-height: 1;
+}
+
+.stockQtyValue span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.stockStatusRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stockFold,
+.stockTextBtn {
+  width: auto;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  font-weight: 700;
+  padding: 8px 0;
+  color: var(--accent);
+}
+
+.stockFold {
+  width: 100%;
+}
+
+.stockPrimaryBtn,
+.stockBack,
+.stockIconBtn {
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.stockBack {
+  width: auto;
+  padding: 0 14px;
+}
+
+.stockPrimaryBtn {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  padding: 0 14px;
+}
+
+.stockIconBtn {
+  width: 48px;
+  padding: 0;
+  font-size: 1.15rem;
+}
+
+.stockEditor {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.orderChecks {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.orderCheckHint {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  color: #7c4a12;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: normal;
+}
+
+.stockPage .choiceBtn,
+.stockPage .choiceOn,
+.stockPage .ledgerMonthBtn,
+.stockPage .pdfBtn,
+.stockPage .ledgerRemoveBtn,
+.stockPage .stockFold,
+.stockPage .stockTextBtn,
+.stockPage .stockPrimaryBtn,
+.stockPage .stockBack,
+.stockPage .stockIconBtn,
+.stockPage .stockTab,
+.stockPage .stockTabOn,
+.stockPage .stockChip,
+.stockPage .stockChipOn,
+.stockPage .stockMetric,
+.stockPage .stockQtyBtn,
+.stockPage .stockSettingsMenuBtn {
+  min-height: 44px;
+}
+
+.stockBlock {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.stockAdminList {
+  max-height: 240px;
+  overflow: auto;
+}
+
+.stockLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+}
+
+.stockSettings {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.35);
+  display: grid;
+  place-items: end center;
+  padding: 12px;
+}
+
+.stockSettingsPanel {
+  width: min(720px, 100%);
+  max-height: min(92vh, 900px);
+  overflow: auto;
+  background: #fff;
+  border-radius: 18px 18px 12px 12px;
+  padding: 14px;
+  box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.18);
+}
+
+.stockSettingsHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.stockSettingsTitle {
+  margin: 0;
+  flex: 1;
+  font-size: 1.15rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.stockSettingsMenu,
+.stockSettingsBody {
+  display: grid;
+  gap: 10px;
+}
+
+.stockSettingsMenuBtn {
+  width: 100%;
+  min-height: 52px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #f8faf8;
+  text-align: left;
+  padding: 0 16px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+@media (min-width: 768px) {
+  .stockPage {
+    padding: 24px 24px 80px;
+  }
+
+  .stockMetricGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .stockItemName {
+    font-size: 1.28rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .stockPage {
+    max-width: min(1200px, 100%);
+  }
+
+  .stockList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stockSettings {
+    place-items: center;
+  }
+
+  .stockSettingsPanel {
+    border-radius: 18px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .stockPage {
+    max-width: min(1280px, 100%);
+  }
+}
+
+/* Inventory UI review: scoped to inventory, no order or auth styling changes. */
+.stockPage .stockTopActions { width: auto; flex: 0 0 auto; justify-content: flex-end; }
+.stockPage .stockTopRow { flex-wrap: nowrap; }
+.stockPage .stockTitleRow { justify-content: space-between; }
+.stockPage .stockTools { display: grid; gap: 10px; }
+.stockPage .stockHead { justify-content: space-between; }
+.stockPage .stockList:empty { display: none; }
+.stockPage .stockMetric { min-width: 0; }
+.stockPage .stockItem, .stockPage .stockItemFocus { min-width: 0; overflow-wrap: anywhere; }
+.stockPage .stockCardTop > div { flex: 1; min-width: 0; }
+.stockPage .stockUrgent .stockBadge { background: #fee2e2; color: #991b1b; }
+.stockPage .stockSoon .stockBadge { background: #ffedd5; color: #9a3412; }
+.stockPage .stockOrdering .stockBadge { background: #fef3c7; color: #854d0e; }
+.stockPage .pdfBtn { background: var(--accent); border-color: var(--accent); color: white; }
+.stockPage .pdfBtn:hover { filter: brightness(.94); }
+.stockPage .choiceOn { background: var(--accent); border-color: var(--accent); color: white; }
+.stockPage .stockInline > .input, .stockPage .stockInline > .select { flex: 1 1 155px; min-width: 0; width: auto; max-width: none; margin: 0; }
+.stockPage .stockEditor .input, .stockPage .stockEditor .select { width: 100%; max-width: none; min-height: 44px; margin: 0; box-sizing: border-box; font-size: 16px; }
+.stockPage .stockSettingsPanel { max-height: 90dvh; width: min(760px,100%); padding: 20px; box-sizing: border-box; }
+.stockPage .stockSettingsMenuBtn { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 12px; }
+.stockPage .stockSettingsMenuBtn small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 13px; font-weight: 400; }
+.stockMenuIcon { color: var(--accent); background: #e9f2eb; border-radius: 8px; padding: 8px; text-align: center; }
+.stockHeaderSpacer { width: 48px; }
+.stockPage .stockFormGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; width: 100%; }
+.stockField { display: grid; gap: 6px; min-width: 0; font-size: 14px; font-weight: 650; text-align: left; }
+.stockField > span { color: var(--text); }
+.stockFieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.stockFieldset legend { padding: 0 6px; font-size: 14px; font-weight: 700; }
+.stockGroupChoice { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 0 12px; }
+.stockGroupChoice:has(input:checked) { border-color: var(--accent); background: #edf5ef; }
+.stockGroupChoice input { accent-color: var(--accent); }
+.stockDisclosure { border: 1px solid var(--border); border-radius: 12px; padding: 0 12px 0; min-width: 0; }
+.stockDisclosure summary { cursor: pointer; font-weight: 700; padding: 14px 0; color: var(--accent); }
+.stockDisclosure[open] { padding-bottom: 12px; }
+.stockFormFooter { position: sticky; bottom: 0; display: flex; gap: 10px; background: #fff; padding: 12px 0 2px; border-top: 1px solid var(--border); }
+.stockFormFooter > button:first-child { flex: 1; }
+.stockPatternGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.stockPatternGrid > div { border-radius: 10px; padding: 10px; background: #f4f7f4; display: grid; gap: 5px; min-width: 0; }
+.stockPatternGrid span, .stockHistoryRow span { color: var(--text-muted); font-size: 12px; }
+.stockPatternGrid strong { font-size: 15px; overflow-wrap: anywhere; }
+.stockHistoryRow { display: grid; gap: 4px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+@media (max-width: 540px) {
+  .stockPage .stockFormGrid { grid-template-columns: minmax(0,1fr); }
+  .stockPage .stockSettingsPanel { padding: 14px; }
+  .stockPage .stockTopRow { gap: 4px; }
+  .stockPage .stockTopActions { gap: 5px; }
+  .stockPage .stockPrimaryBtn, .stockPage .stockBack { padding: 0 10px; }
+}
+
+.stockLowWarning { margin: 0; color: #9a3412; font-weight: 700; font-size: 13px; }

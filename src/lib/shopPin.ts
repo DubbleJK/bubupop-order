@@ -1,19 +1,18 @@
+import { applyShopToken, clearShopToken, readShopToken } from './shopSession'
+import { newPinAccepted, shopDeviceId } from './shopToken'
 import { supabase } from './supabase'
 
-const STORAGE_KEY = 'bubupop-shop-pin'
-const DEFAULT_PIN = '0000'
-const HASH_RE = /^[a-f0-9]{64}$/
-export const SHOP_PIN_ROW_ID = '__settings_shop_pin__'
-const SETTINGS_DATE = '1970-01-01'
-
 const SESSION_KEY = 'bubupop-shop-until'
+const LOCAL_HASH_KEY = 'bubupop-shop-pin'
 const SESSION_MS = 8 * 60 * 60 * 1000
 
-let sessionPin = ''
+let pinMessage = ''
 
-export function getShopSession(): string {
-  return sessionPin
+export function shopPinMessage(): string {
+  return pinMessage
 }
+
+export { newPinAccepted } from './shopToken'
 
 function readSessionUntil(): number {
   try {
@@ -24,8 +23,25 @@ function readSessionUntil(): number {
   }
 }
 
-/** 이 탭에서 로그인한 뒤 8시간이 남았는지 확인한다. */
+function rememberShopSession(): void {
+  try {
+    sessionStorage.setItem(SESSION_KEY, String(Date.now() + SESSION_MS))
+  } catch {
+    /* 이 탭에 시간을 남기지 못하면 새로고침 때 다시 묻는다 */
+  }
+}
+
+function dropLocalHash(): void {
+  try {
+    localStorage.removeItem(LOCAL_HASH_KEY)
+  } catch {
+    /* 이전 해시를 지우지 못해도 서버 확인은 그대로다 */
+  }
+}
+
+/** 이 탭에 서버 세션이 있고 8시간이 남았는지 확인한다. */
 export function isShopSessionOpen(now = Date.now()): boolean {
+  if (!readShopToken()) return false
   const until = readSessionUntil()
   if (until > now) return true
   if (until) {
@@ -38,84 +54,84 @@ export function isShopSessionOpen(now = Date.now()): boolean {
   return false
 }
 
-function rememberShopSession(): void {
-  try {
-    sessionStorage.setItem(SESSION_KEY, String(Date.now() + SESSION_MS))
-  } catch {
-    /* 이 탭에 시간을 남기지 못하면 새로고침 때 다시 묻는다 */
+function failureMessage(error: { code?: string; message?: string } | null, fallback: string): string {
+  const text = `${error?.code ?? ''} ${error?.message ?? ''}`
+  if (text.includes('PGRST202') || text.includes('does not exist') || text.includes('schema cache')) {
+    return '서버 인증이 아직 적용되지 않았습니다. 들어갈 수 없습니다.'
   }
+  return error?.message || fallback
 }
 
-async function digest(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text)
-  const buf = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(buf))
-    .map(value => value.toString(16).padStart(2, '0'))
-    .join('')
-}
-
-function readLocal(): string {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY) || ''
-    return HASH_RE.test(raw) ? raw : ''
-  } catch {
-    return ''
-  }
-}
-
-function writeLocal(hash: string): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, hash)
-  } catch {
-    /* 이 기기 저장이 안 되어도 서버 비밀번호는 유지한다 */
-  }
-}
-
-async function readHash(): Promise<string> {
-  if (!supabase) return readLocal()
-  const { data, error } = await supabase.from('orders').select('order_data').eq('id', SHOP_PIN_ROW_ID).maybeSingle()
-  if (error) return readLocal()
-  const raw = data?.order_data as { pinHash?: unknown } | undefined
-  const hash = typeof raw?.pinHash === 'string' && HASH_RE.test(raw.pinHash) ? raw.pinHash : ''
-  if (hash) writeLocal(hash)
-  return hash
-}
-
-async function matchesHash(input: string, hash: string): Promise<boolean> {
-  if (!hash) return input === DEFAULT_PIN
-  return (await digest(input)) === hash
+function authResult(
+  data: unknown,
+  error: { code?: string; message?: string } | null,
+  fallback: string,
+): { token: string; message: string } {
+  if (typeof data === 'string' && /^[0-9a-f]{64}$/.test(data)) return { token: data, message: '' }
+  if (typeof data === 'string' && data.startsWith('!')) return { token: '', message: data.slice(1) }
+  return { token: '', message: failureMessage(error, fallback) }
 }
 
 export async function matchesShopPin(input: string): Promise<boolean> {
   const pin = input.trim()
+  pinMessage = ''
   if (!pin) return false
-  const ok = await matchesHash(pin, await readHash())
-  if (ok) {
-    sessionPin = pin
-    rememberShopSession()
+  if (!supabase) {
+    pinMessage = '서버에 연결되지 않아 들어갈 수 없습니다.'
+    return false
   }
-  return ok
+  const { data, error } = await supabase.rpc('verify_shop_pin', { p_pin: pin, p_device: shopDeviceId() })
+  const result = authResult(data, error, '서버에 연결되지 않아 들어갈 수 없습니다.')
+  if (!result.token) {
+    pinMessage = result.message
+    return false
+  }
+  applyShopToken(result.token)
+  rememberShopSession()
+  dropLocalHash()
+  return true
 }
 
-export async function changeShopPin(current: string, next: string): Promise<'ok' | 'wrong' | 'save'> {
-  const currentPin = current.trim()
-  const nextPin = next.trim()
-  if (!nextPin) return 'save'
-  const hash = await readHash()
-  if (!(await matchesHash(currentPin, hash))) return 'wrong'
-  const nextHash = await digest(nextPin)
-  if (supabase) {
-    const { error } = await supabase.from('orders').upsert({
-      id: SHOP_PIN_ROW_ID,
-      date_key: SETTINGS_DATE,
-      order_data: { pinHash: nextHash, updatedAt: new Date().toISOString() },
-    })
-    if (error) {
-      console.warn('[shopPin] save error', error)
-      return 'save'
+export async function lockShopSession(): Promise<void> {
+  if (readShopToken() && supabase) {
+    try {
+      await supabase.rpc('revoke_shop_session')
+    } catch {
+      /* 서버 세션을 지우지 못해도 이 기기의 토큰은 버린다 */
     }
   }
-  writeLocal(nextHash)
-  sessionPin = nextPin
+  clearShopToken()
+  dropLocalHash()
+  try {
+    sessionStorage.removeItem(SESSION_KEY)
+  } catch {
+    /* 탭 세션을 지우지 못해도 화면은 닫는다 */
+  }
+}
+
+export async function changeShopPin(current: string, next: string): Promise<'ok' | 'wrong' | 'short' | 'save'> {
+  const currentPin = current.trim()
+  const nextPin = next.trim()
+  pinMessage = ''
+  if (!newPinAccepted(nextPin)) return 'short'
+  if (!supabase) {
+    pinMessage = '서버에 연결되지 않아 비밀번호를 바꾸지 못했습니다.'
+    return 'save'
+  }
+  const { data, error } = await supabase.rpc('change_shop_pin', {
+    p_current: currentPin,
+    p_next: nextPin,
+    p_device: shopDeviceId(),
+  })
+  const result = authResult(data, error, '비밀번호를 서버에 저장하지 못했습니다.')
+  if (!result.token) {
+    pinMessage = result.message
+    if (result.message.includes('맞지')) return 'wrong'
+    if (result.message.includes('6자리')) return 'short'
+    return 'save'
+  }
+  applyShopToken(result.token)
+  rememberShopSession()
+  dropLocalHash()
   return 'ok'
 }
