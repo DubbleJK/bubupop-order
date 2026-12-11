@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { deliveryView, formatKoreanDate, formatOrderText, orderWrittenAt, scheduledDueDay } from './lib/orderFormat'
-import { FINAL_LANE, groupByLane, laneIdsFor, PRINT_LANE, type OrderListDef } from './lib/orderLanes'
+import { FINAL_LANE, groupByLane, laneIdsFor, listTone, PRINT_LANE, type OrderListDef } from './lib/orderLanes'
 import type { OrderListItem } from './types'
 import { checkPhrase, type CheckRequest } from './lib/inventoryChecks'
 import { OrderCheckList } from './InventoryView'
@@ -34,6 +34,7 @@ function OrderLane({
   checks,
   onSaveCheck,
   onOpenStock,
+  tone,
 }: {
   lane: string
   title: string
@@ -54,9 +55,10 @@ function OrderLane({
   checks: CheckRequest[]
   onSaveCheck: (row: CheckRequest) => void
   onOpenStock: (groupId: string, itemId: string | null) => void
+  tone: string
 }) {
   return (
-    <div className={styles.orderLane} data-lane={lane}>
+    <div className={styles.orderLane} data-lane={lane} data-tone={tone}>
       <div className={styles.laneHead}>
         <h2 className={styles.laneTitle}>{title}</h2>
       </div>
@@ -308,6 +310,7 @@ export function OrderQueues({
             items={items}
             emptyText={emptyText}
             dropIndex={drop?.lane === lane ? drop.index : null}
+            tone={listTone(lists.find(list => list.id === lane) ?? { id: lane })}
           />
         )
       })}

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { supabase } from './lib/supabase'
 import { getDateKey, fetchOpenOrders, fetchOrderById, fetchOrdersForMonth, insertOrder, deleteOrder, updateOrder, saveOrderAmount, orderDateKey, mergeMonthOrders, pingOrders } from './lib/orderSync'
 import { getLedgerSession, matchesSharedLedgerPassword } from './lib/ledgerPassword'
@@ -13,7 +13,7 @@ import { OrderQueues } from './OrderQueues'
 import { stockTabAlert, type CheckRequest, type StockTabAlert } from './lib/inventoryChecks'
 import { applyOrderEvent, cancelPendingChecks, emptyInventory, loadInventory, loadStockAlert, saveRequest, subscribeInventory, type InventorySnapshot } from './lib/inventorySync'
 import { ProofDialog } from './ProofDialog'
-import { moveOrder, withBuiltinLists, type OrderListDef } from './lib/orderLanes'
+import { LIST_TONE_CHOICES, listTone, moveOrder, withBuiltinLists, type OrderListDef } from './lib/orderLanes'
 import { loadOrderLists, saveOrderLists } from './lib/orderLists'
 import { shrinkDataUrl, shrinkDesignFile } from './lib/shrinkImage'
 import type { Screen, OrderType, PopItem, StickerItem, DtfItem, UvItem, CardBannerItem, TshirtItem, OrderListItem, OrderBlock } from './types'
@@ -127,6 +127,7 @@ function App() {
   const [pinOpen, setPinOpen] = useState(false)
   const [listEditOpen, setListEditOpen] = useState(false)
   const [newListName, setNewListName] = useState('')
+  const [colorListId, setColorListId] = useState<string | null>(null)
   const [listEditError, setListEditError] = useState('')
   const [inventory, setInventory] = useState<InventorySnapshot>(emptyInventory())
   const [stockGroupId, setStockGroupId] = useState('')
@@ -1171,8 +1172,12 @@ function App() {
     })
   }
 
+  const listsLive = useRef(orderLists)
+  listsLive.current = orderLists
+
   const persistLists = (next: OrderListDef[]) => {
     const cleaned = withBuiltinLists(next)
+    listsLive.current = cleaned
     setOrderLists(cleaned)
     setListEditError('')
     void saveOrderLists(cleaned).then(ok => {
@@ -1181,22 +1186,71 @@ function App() {
   }
 
   const renameList = (id: string, name: string) => {
-    setOrderLists(prev => prev.map(list => (list.id === id ? { ...list, name } : list)))
+    const next = listsLive.current.map(list => (list.id === id ? { ...list, name } : list))
+    listsLive.current = next
+    setOrderLists(next)
   }
 
   const commitListName = (id: string, raw: string) => {
     const name = raw.trim()
     const fallback = id === 'print' ? '할일 목록' : id === 'final' ? '최종 목록' : '목록'
-    persistLists(orderLists.map(list => (list.id === id ? { ...list, name: name || fallback } : list)))
+    persistLists(listsLive.current.map(list => (list.id === id ? { ...list, name: name || fallback } : list)))
   }
 
-  const moveList = (index: number, direction: -1 | 1) => {
-    const target = index + direction
-    if (target < 0 || target >= orderLists.length) return
-    const next = orderLists.slice()
-    const [item] = next.splice(index, 1)
-    next.splice(target, 0, item)
-    persistLists(next)
+  const chooseListTone = (id: string, tone: string) => {
+    setColorListId(null)
+    persistLists(listsLive.current.map(list => (list.id === id ? { ...list, tone } : list)))
+  }
+
+  const startListDrag = (event: ReactPointerEvent<HTMLButtonElement>, index: number) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    const held = window.scrollY
+    const root = document.documentElement
+    const previous = root.style.overflow
+    let pinning = false
+    const pin = () => {
+      if (pinning || window.scrollY === held) return
+      pinning = true
+      window.scrollTo(0, held)
+      pinning = false
+    }
+    const origin = listsLive.current.map(list => list.id).join('|')
+    let from = index
+    const blockTouch = (ev: Event) => {
+      ev.preventDefault()
+    }
+    const move = (ev: PointerEvent) => {
+      ev.preventDefault()
+      pin()
+      const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-list-index]')
+      if (!row) return
+      const over = Number(row.dataset.listIndex)
+      if (!Number.isInteger(over) || over === from) return
+      const next = listsLive.current.slice()
+      const [item] = next.splice(from, 1)
+      next.splice(over, 0, item)
+      listsLive.current = next
+      from = over
+      setOrderLists(next)
+    }
+    const end = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      window.removeEventListener('scroll', pin)
+      window.removeEventListener('touchmove', blockTouch)
+      root.style.overflow = previous
+      window.scrollTo(0, held)
+      if (listsLive.current.map(list => list.id).join('|') !== origin) persistLists(listsLive.current)
+    }
+    window.addEventListener('pointermove', move, { passive: false })
+    window.addEventListener('touchmove', blockTouch, { passive: false })
+    window.addEventListener('scroll', pin)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    root.style.overflow = 'hidden'
+    pin()
   }
 
   const addCustomList = (name: string) => {
@@ -1325,7 +1379,7 @@ function App() {
       : stockLink === 'missing'
         ? '재고 표가 아직 없습니다.'
         : stockSyncedAt
-          ? `재고 마지막 확인 ${new Date(stockSyncedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`
+          ? `최근 재고 확인 일자 ${new Date(stockSyncedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`
           : ''
 
   if (!shopOpen) {
@@ -1399,7 +1453,7 @@ function App() {
       <div className={styles.wrapper}>
         {proofLayer}
         <h1 className={styles.title}>발주서 발행기</h1>
-        <ShopNav alert={tabAlert} current="orders" onOrders={goMain} onStock={openStockScreen} />
+        <ShopNav alert={tabAlert} current="orders" syncState={syncState} onOrders={goMain} onStock={openStockScreen} />
         {draftOffer ? (
           <div className={styles.editBanner}>
             <p>작성 중이던 발주서가 있습니다. 고객 정보는 이 브라우저에만 12시간 보관됩니다.</p>
@@ -1414,20 +1468,6 @@ function App() {
           </p>
         ) : null}
         {stockNotice ? <p className={styles.stockHint}>{stockNotice}</p> : null}
-        {stockSyncText ? <p className={styles.stockHint}>{stockSyncText}</p> : null}
-        <p
-          className={
-            syncState === 'on' ? styles.syncBadge : syncState === 'error' ? styles.syncBadgeError : styles.syncBadgeOff
-          }
-        >
-          {syncState === 'on'
-            ? 'PC·폰 동기화 연결됨'
-            : syncState === 'checking'
-              ? '서버 연결 확인 중'
-              : syncState === 'error'
-                ? '서버에 연결되지 않음'
-                : '로컬만 (동기화 안 됨)'}
-        </p>
         {editingOrderId ? (
           <div className={styles.editBanner}>
             <p>수정 중입니다. 발주서 생성을 눌러야 반영되고, 그 전에 나가도 원래 발주서는 남습니다.</p>
@@ -1613,93 +1653,61 @@ function App() {
             </div>
           </form>
         ) : null}
-        <button
-          type="button"
-          className={styles.ledgerBtn}
-          onClick={() => {
-            setAskLedgerPw(true)
-            setLedgerPwError('')
-          }}
-        >
-          월별 가계부
-        </button>
-        <div className={styles.toolPair}>
-          <button type="button" className={styles.pinIconBtn} onClick={() => setPinOpen(open => !open)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
-              <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" strokeWidth="2" />
-            </svg>
-            패스워드변경
-          </button>
-          <button type="button" className={styles.pinIconBtn} onClick={() => setListEditOpen(open => !open)}>
+        <div className={styles.shopTools}>
+          <button type="button" className={styles.listEditBtn} onClick={() => setListEditOpen(open => !open)}>
             목록 수정
           </button>
-        </div>
-        {pinOpen ? (
-          <form
-            className={styles.ledgerPwBox}
-            onSubmit={event => {
-              event.preventDefault()
-              void saveShopPin()
-            }}
-          >
-            <input
-              type="password"
-              value={pinCurrent}
-              onChange={e => setPinCurrent(e.target.value)}
-              placeholder="기존 비밀번호"
-              autoComplete="current-password"
-            />
-            <input
-              type="password"
-              value={pinNext}
-              onChange={e => setPinNext(e.target.value)}
-              placeholder="바꿀 비밀번호"
-              autoComplete="new-password"
-            />
-            <input
-              type="password"
-              value={pinAgain}
-              onChange={e => setPinAgain(e.target.value)}
-              placeholder="바꿀 비밀번호 한 번 더"
-              autoComplete="new-password"
-            />
-            <p className={styles.hint}>새 비밀번호는 6자리 이상입니다. 바꾸면 다른 기기는 다시 로그인합니다.</p>
-            {pinFailures != null ? <p className={styles.hint}>최근 15분 로그인 실패 {pinFailures}건</p> : null}
-            {pinError ? <p className={styles.ledgerPwError}>{pinError}</p> : null}
-            {pinNotice ? <p className={styles.hint}>{pinNotice}</p> : null}
-            <button type="submit" className={styles.ledgerMonthBtn} disabled={pinSaving}>
-              {pinSaving ? '저장 중' : '변경'}
-            </button>
-          </form>
-        ) : null}
         {listEditOpen ? (
           <div className={styles.listEditor}>
             {orderLists.map((list, index) => (
-              <div key={list.id} className={styles.listEditorRow}>
-                <input
-                  className={styles.input}
-                  value={list.name}
-                  aria-label={`${list.name} 이름`}
-                  onChange={event => renameList(list.id, event.target.value)}
-                  onBlur={event => commitListName(list.id, event.target.value)}
-                />
-                <button type="button" className={styles.ledgerMonthBtn} disabled={index === 0} onClick={() => moveList(index, -1)}>
-                  위
-                </button>
-                <button
-                  type="button"
-                  className={styles.ledgerMonthBtn}
-                  disabled={index === orderLists.length - 1}
-                  onClick={() => moveList(index, 1)}
-                >
-                  아래
-                </button>
-                {list.id === 'print' || list.id === 'final' ? null : (
-                  <button type="button" className={styles.laneRemove} onClick={() => removeCustomList(list.id)}>
-                    삭제
+              <div key={list.id} className={styles.listEditorItem}>
+                <div className={styles.listEditorRow} data-list-index={index}>
+                  <button
+                    type="button"
+                    className={styles.listSwatch}
+                    data-tone={listTone(list)}
+                    aria-label={`${list.name} 색상`}
+                    aria-expanded={colorListId === list.id}
+                    onClick={() => setColorListId(current => (current === list.id ? null : list.id))}
+                  />
+                  <input
+                    className={styles.input}
+                    value={list.name}
+                    aria-label={`${list.name} 이름`}
+                    onChange={event => renameList(list.id, event.target.value)}
+                    onBlur={event => commitListName(list.id, event.target.value)}
+                  />
+                  {list.id === 'print' || list.id === 'final' ? null : (
+                    <button type="button" className={styles.laneRemove} onClick={() => removeCustomList(list.id)}>
+                      삭제
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.listDrag}
+                    aria-label="목록 순서 바꾸기"
+                    onPointerDown={event => startListDrag(event, index)}
+                  >
+                    <svg viewBox="0 0 18 18" aria-hidden="true">
+                      <path d="M3 5h12M3 9h12M3 13h12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    </svg>
                   </button>
-                )}
+                </div>
+                {colorListId === list.id ? (
+                  <div className={styles.tonePalette} role="group" aria-label="목록 색">
+                    {LIST_TONE_CHOICES.map(choice => (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        className={styles.tonePick}
+                        data-tone={choice.id}
+                        aria-label={choice.label}
+                        aria-pressed={listTone(list) === choice.id}
+                        onClick={() => chooseListTone(list.id, choice.id)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ))}
             <form
@@ -1723,6 +1731,62 @@ function App() {
             {listEditError ? <p className={styles.ledgerPwError}>{listEditError}</p> : null}
           </div>
         ) : null}
+          <button
+            type="button"
+            className={styles.ledgerBtn}
+            onClick={() => {
+              setAskLedgerPw(true)
+              setLedgerPwError('')
+            }}
+          >
+            월별 가계부
+          </button>
+          <button type="button" className={styles.pinIconBtn} onClick={() => setPinOpen(open => !open)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" strokeWidth="2" />
+            </svg>
+            패스워드변경
+          </button>
+          {pinOpen ? (
+            <form
+              className={styles.ledgerPwBox}
+              onSubmit={event => {
+                event.preventDefault()
+                void saveShopPin()
+              }}
+            >
+              <input
+                type="password"
+                value={pinCurrent}
+                onChange={e => setPinCurrent(e.target.value)}
+                placeholder="기존 비밀번호"
+                autoComplete="current-password"
+              />
+              <input
+                type="password"
+                value={pinNext}
+                onChange={e => setPinNext(e.target.value)}
+                placeholder="바꿀 비밀번호"
+                autoComplete="new-password"
+              />
+              <input
+                type="password"
+                value={pinAgain}
+                onChange={e => setPinAgain(e.target.value)}
+                placeholder="바꿀 비밀번호 한 번 더"
+                autoComplete="new-password"
+              />
+              <p className={styles.hint}>새 비밀번호는 6자리 이상입니다. 바꾸면 다른 기기는 다시 로그인합니다.</p>
+              {pinFailures != null ? <p className={styles.hint}>최근 15분 로그인 실패 {pinFailures}건</p> : null}
+              {pinError ? <p className={styles.ledgerPwError}>{pinError}</p> : null}
+              {pinNotice ? <p className={styles.hint}>{pinNotice}</p> : null}
+              <button type="submit" className={styles.ledgerMonthBtn} disabled={pinSaving}>
+                {pinSaving ? '저장 중' : '변경'}
+              </button>
+            </form>
+          ) : null}
+        </div>
       </div>
     )
   }

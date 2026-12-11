@@ -6,6 +6,31 @@ export const FINAL_LANE = 'final'
 export interface OrderListDef {
   id: string
   name: string
+  tone?: string
+}
+
+export const LIST_TONE_CHOICES = [
+  { id: '0', label: '황토' },
+  { id: '1', label: '파랑' },
+  { id: '2', label: '초록' },
+  { id: '3', label: '보라' },
+  { id: '4', label: '장미' },
+  { id: '5', label: '청록' },
+  { id: '6', label: '주황' },
+  { id: '7', label: '남색' },
+  { id: '8', label: '자주' },
+  { id: '9', label: '올리브' },
+] as const
+
+const TONE_IDS = new Set<string>(LIST_TONE_CHOICES.map(choice => choice.id))
+
+export function listTone(list: { id: string; tone?: string }): string {
+  if (list.tone && TONE_IDS.has(list.tone)) return list.tone
+  if (list.id === PRINT_LANE) return '0'
+  if (list.id === FINAL_LANE) return '1'
+  let sum = 0
+  for (let i = 0; i < list.id.length; i += 1) sum += list.id.charCodeAt(i)
+  return String(2 + (sum % 4))
 }
 
 export const DEFAULT_ORDER_LISTS: OrderListDef[] = [
@@ -20,7 +45,8 @@ export function withBuiltinLists(lists: OrderListDef[]): OrderListDef[] {
     const name = list.name.trim()
     if (!name || seen.has(list.id)) return
     seen.add(list.id)
-    next.push({ id: list.id, name })
+    const tone = list.tone && TONE_IDS.has(list.tone) ? list.tone : undefined
+    next.push(tone ? { id: list.id, name, tone } : { id: list.id, name })
   })
   const missing = DEFAULT_ORDER_LISTS.filter(list => !seen.has(list.id))
   return [...missing, ...next]

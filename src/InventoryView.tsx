@@ -48,21 +48,33 @@ export function stockTabLabel(alert: StockTabAlert): string {
 export function ShopNav({
   alert,
   current,
+  syncState,
   onOrders,
   onStock,
 }: {
   alert: StockTabAlert
   current: 'orders' | 'stock'
+  syncState: 'off' | 'checking' | 'on' | 'error'
   onOrders: () => void
   onStock: () => void
 }) {
   const stockClass =
     alert.tone === 'urgent' ? styles.shopTabUrgent : alert.tone === 'reserved' ? styles.shopTabReserved : current === 'stock' ? styles.shopTabOn : styles.shopTab
+  const syncClass = syncState === 'on' ? styles.syncBadge : syncState === 'error' ? styles.syncBadgeError : styles.syncBadgeOff
+  const syncText =
+    syncState === 'on'
+      ? 'PC·폰 동기화 연결됨'
+      : syncState === 'checking'
+        ? '서버 연결 확인 중'
+        : syncState === 'error'
+          ? '서버에 연결되지 않음'
+          : '로컬만 (동기화 안 됨)'
   return (
     <div className={styles.shopNav} role="tablist" aria-label="화면">
       <button type="button" className={current === 'orders' ? styles.shopTabOn : styles.shopTab} onClick={onOrders}>
         발주서
       </button>
+      <p className={`${styles.shopSync} ${syncClass}`}>{syncText}</p>
       <button type="button" className={stockClass} onClick={onStock}>
         {stockTabLabel(alert)}
       </button>
