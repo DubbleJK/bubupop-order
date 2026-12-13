@@ -22,7 +22,11 @@ export function shopDeviceId(): string {
 
 export function readStoredShopToken(): string {
   try {
-    return sessionStorage.getItem(SHOP_TOKEN_KEY) || ''
+    const saved = localStorage.getItem(SHOP_TOKEN_KEY) || ''
+    if (saved) return saved
+    const older = sessionStorage.getItem(SHOP_TOKEN_KEY) || ''
+    if (older) localStorage.setItem(SHOP_TOKEN_KEY, older)
+    return older
   } catch {
     return ''
   }

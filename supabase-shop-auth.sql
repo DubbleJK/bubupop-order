@@ -168,7 +168,7 @@ declare
 begin
   v_token := encode(extensions.gen_random_bytes(32), 'hex');
   insert into public.shop_sessions (token_hash, expires_at)
-  values (encode(extensions.digest(v_token, 'sha256'), 'hex'), now() + interval '8 hours');
+  values (encode(extensions.digest(v_token, 'sha256'), 'hex'), now() + interval '10 hours');
   delete from public.shop_sessions where expires_at <= now();
   delete from public.shop_pin_attempts where created_at < now() - interval '30 days';
   return v_token;

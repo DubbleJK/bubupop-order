@@ -4,7 +4,37 @@ import { supabase } from './supabase'
 
 const SESSION_KEY = 'bubupop-shop-until'
 const LOCAL_HASH_KEY = 'bubupop-shop-pin'
-const SESSION_MS = 8 * 60 * 60 * 1000
+const SESSION_MS = 10 * 60 * 60 * 1000
+
+function readStored(key: string): string {
+  try {
+    const saved = localStorage.getItem(key) || ''
+    if (saved) return saved
+    const older = sessionStorage.getItem(key) || ''
+    if (older) localStorage.setItem(key, older)
+    return older
+  } catch {
+    return ''
+  }
+}
+
+function writeStored(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+    sessionStorage.setItem(key, value)
+  } catch {
+    /* 이 브라우저에 시간을 남기지 못하면 다시 들어올 때 비밀번호를 묻는다 */
+  }
+}
+
+function removeStored(key: string): void {
+  try {
+    localStorage.removeItem(key)
+    sessionStorage.removeItem(key)
+  } catch {
+    /* 만료 표시를 지우지 못해도 시간은 지난 것으로 본다 */
+  }
+}
 
 let pinMessage = ''
 
@@ -15,20 +45,12 @@ export function shopPinMessage(): string {
 export { newPinAccepted } from './shopToken'
 
 function readSessionUntil(): number {
-  try {
-    const value = Number(sessionStorage.getItem(SESSION_KEY))
-    return Number.isFinite(value) ? value : 0
-  } catch {
-    return 0
-  }
+  const value = Number(readStored(SESSION_KEY))
+  return Number.isFinite(value) ? value : 0
 }
 
-function rememberShopSession(): void {
-  try {
-    sessionStorage.setItem(SESSION_KEY, String(Date.now() + SESSION_MS))
-  } catch {
-    /* 이 탭에 시간을 남기지 못하면 새로고침 때 다시 묻는다 */
-  }
+function rememberShopSession(until = Date.now() + SESSION_MS): void {
+  writeStored(SESSION_KEY, String(until))
 }
 
 function dropLocalHash(): void {
@@ -39,19 +61,27 @@ function dropLocalHash(): void {
   }
 }
 
-/** 이 탭에 서버 세션이 있고 8시간이 남았는지 확인한다. */
+/** 이 브라우저에 서버 세션이 있고 10시간이 남았는지 확인한다. */
 export function isShopSessionOpen(now = Date.now()): boolean {
   if (!readShopToken()) return false
   const until = readSessionUntil()
   if (until > now) return true
-  if (until) {
-    try {
-      sessionStorage.removeItem(SESSION_KEY)
-    } catch {
-      /* 만료 표시를 지우지 못해도 시간은 지난 것으로 본다 */
-    }
-  }
+  if (until) removeStored(SESSION_KEY)
   return false
+}
+
+/** 같은 접속 주소에 남은 로그인이 있으면 비밀번호 없이 잇는다. 남은 10시간을 늘리지는 않는다. */
+export async function resumeShopByIp(): Promise<boolean> {
+  if (isShopSessionOpen()) return true
+  if (!supabase) return false
+  const { data, error } = await supabase.rpc('resume_shop_by_ip')
+  if (error || typeof data !== 'string' || !data.includes('|')) return false
+  const [token, untilText] = data.split('|')
+  const until = Number(untilText)
+  if (!/^[0-9a-f]{64}$/.test(token) || !Number.isFinite(until) || until <= Date.now()) return false
+  applyShopToken(token)
+  rememberShopSession(until)
+  return true
 }
 
 function failureMessage(error: { code?: string; message?: string } | null, fallback: string): string {
@@ -102,11 +132,7 @@ export async function lockShopSession(): Promise<void> {
   }
   clearShopToken()
   dropLocalHash()
-  try {
-    sessionStorage.removeItem(SESSION_KEY)
-  } catch {
-    /* 탭 세션을 지우지 못해도 화면은 닫는다 */
-  }
+  removeStored(SESSION_KEY)
 }
 
 export async function changeShopPin(current: string, next: string): Promise<'ok' | 'wrong' | 'short' | 'save'> {

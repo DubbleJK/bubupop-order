@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { deliveryView, formatKoreanDate, formatOrderText, orderWrittenAt, scheduledDueDay } from './lib/orderFormat'
+import { dateFromKey, dateKeyFromDate, deliveryView, formatKoreanDate, formatOrderText, orderWrittenAt, scheduledDueDay } from './lib/orderFormat'
 import { FINAL_LANE, groupByLane, laneIdsFor, listTone, PRINT_LANE, type OrderListDef } from './lib/orderLanes'
 import type { OrderListItem } from './types'
 import { checkPhrase, type CheckRequest } from './lib/inventoryChecks'
@@ -333,5 +333,147 @@ export function OrderQueues({
         </>
       ) : null}
     </section>
+  )
+}
+
+function shipDayKey(item: OrderListItem): string {
+  const due = scheduledDueDay(item)
+  return due ? dateKeyFromDate(due) : ''
+}
+
+function shipColumns(orders: OrderListItem[], today: string): { id: string; title: string; tone: string; items: OrderListItem[] }[] {
+  const tomorrowDate = new Date()
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1)
+  const tomorrow = dateKeyFromDate(tomorrowDate)
+  const groups = new Map<string, OrderListItem[]>()
+  orders.forEach(item => {
+    const key = shipDayKey(item)
+    const bucket = key === '' ? 'none' : key <= today ? 'today' : key
+    const list = groups.get(bucket) || []
+    list.push(item)
+    groups.set(bucket, list)
+  })
+  const keys = [...groups.keys()].sort((a, b) => {
+    if (a === 'today') return -1
+    if (b === 'today') return 1
+    if (a === 'none') return 1
+    if (b === 'none') return -1
+    return a < b ? -1 : 1
+  })
+  if (keys.length === 0) {
+    return [{ id: 'today', title: '오늘 출고', tone: '4', items: [] }]
+  }
+  return keys.map(key => ({
+    id: key,
+    title: key === 'today' ? '오늘 출고' : key === tomorrow ? '내일 출고' : key === 'none' ? '날짜 없음' : formatKoreanDate(dateFromKey(key) ?? new Date()).replace(/^\d{4}년\s*/, ''),
+    tone: key === 'today' ? '4' : key === tomorrow ? '6' : key === 'none' ? '1' : '2',
+    items: groups.get(key) ?? [],
+  }))
+}
+
+export function ProgressBoard({
+  orders,
+  lists,
+}: {
+  orders: OrderListItem[]
+  lists: OrderListDef[]
+}) {
+  const [mode, setMode] = useState<'group' | 'date'>('group')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const today = dateKeyFromDate(new Date())
+  const tomorrowDate = new Date()
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1)
+  const tomorrow = dateKeyFromDate(tomorrowDate)
+  const todayCount = orders.filter(item => {
+    const key = shipDayKey(item)
+    return key !== '' && key <= today
+  }).length
+  const tomorrowCount = orders.filter(item => shipDayKey(item) === tomorrow).length
+  const laterCount = orders.filter(item => {
+    const key = shipDayKey(item)
+    return key !== '' && key > tomorrow
+  }).length
+  const laneIds = laneIdsFor(orders, lists)
+  const lanes = groupByLane(orders, laneIds)
+  const columns = mode === 'group'
+    ? laneIds.map(lane => {
+        const named = lists.find(list => list.id === lane)
+        return {
+          id: lane,
+          title: named?.name || (lane === PRINT_LANE ? '할일 목록' : lane === FINAL_LANE ? '최종 목록' : '추가 목록'),
+          tone: listTone(named ?? { id: lane }),
+          items: lanes[lane] ?? [],
+        }
+      })
+    : shipColumns(orders, today)
+
+  return (
+    <div className={styles.progressWrap}>
+      <div className={styles.boardStats}>
+        <div className={styles.boardStat}><span>전체 작업</span><strong>{orders.length}</strong></div>
+        <div className={`${styles.boardStat} ${styles.boardStatToday}`}><span>오늘 출고</span><strong>{todayCount}</strong></div>
+        <div className={styles.boardStat}><span>내일 출고</span><strong>{tomorrowCount}</strong></div>
+        <div className={styles.boardStat}><span>이후 출고</span><strong>{laterCount}</strong></div>
+      </div>
+      <div className={styles.boardModes} role="tablist" aria-label="진행판 보기">
+        <button type="button" className={mode === 'group' ? styles.boardModeOn : styles.boardMode} onClick={() => setMode('group')}>그룹별</button>
+        <button type="button" className={mode === 'date' ? styles.boardModeOn : styles.boardMode} onClick={() => setMode('date')}>출고일별</button>
+      </div>
+      <div className={styles.progressBoard}>
+        {columns.map(column => (
+          <section key={column.id} className={styles.progressColumn} data-tone={column.tone}>
+            <div className={styles.laneHead}>
+              <h2 className={styles.laneTitle}>{column.title}</h2>
+            </div>
+            <p className={styles.progressCount}>{column.items.length}건</p>
+            {column.items.length === 0 ? <p className={styles.progressEmpty}>비어 있음</p> : null}
+            {column.items.map(item => {
+              const due = dueLineOf(item)
+              const open = openId === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={styles.progressCard}
+                  aria-expanded={open}
+                  onClick={() => setOpenId(current => current === item.id ? null : item.id)}
+                >
+                  <span className={due.urgent ? styles.orderListDueUrgent : styles.progressDue}>{due.text}</span>
+                  <strong>{item.ordererName || '(주문자 없음)'}</strong>
+                  <span>{item.orderProduct}</span>
+                  <span className={styles.progressMarks}>
+                    {item.taxInvoice ? <em>세금</em> : null}
+                    {item.quick ? <em>퀵</em> : null}
+                    {item.parcel ? <em>택배</em> : null}
+                    {item.visitPickup ? <em>방문</em> : null}
+                  </span>
+                  {open ? (
+                    <pre className={styles.progressDetail} onClick={event => event.stopPropagation()}>
+                      {item.orderBlocks?.length
+                        ? formatOrderText({
+                            ordererName: item.ordererName,
+                            orderChannel: item.orderChannel,
+                            deliveryDate: item.deliveryDate,
+                            deliveryDateOther: item.deliveryDateOther,
+                            memo: item.memo,
+                            orderBlocks: item.orderBlocks,
+                            writtenAt: orderWrittenAt(item),
+                            dueDate: item.dueDate,
+                            asOf: new Date(),
+                            taxInvoice: item.taxInvoice,
+                            quick: item.quick,
+                            parcel: item.parcel,
+                            visitPickup: item.visitPickup,
+                          })
+                        : item.fullText || '저장된 내용이 없습니다.'}
+                    </pre>
+                  ) : <span className={styles.progressMore}>세부 내용 보기</span>}
+                </button>
+              )
+            })}
+          </section>
+        ))}
+      </div>
+    </div>
   )
 }

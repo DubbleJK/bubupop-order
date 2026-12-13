@@ -16,8 +16,13 @@
   max-width: 560px;
 }
 
+.boardPage {
+  max-width: 1100px;
+  align-items: stretch;
+}
+
 .wrapperWithFixed {
-  padding-top: 52px;
+  padding-top: 76px;
 }
 
 .fixedHeader {
@@ -25,14 +30,27 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 48px;
+  min-height: 48px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding-left: 16px;
+  gap: 8px;
+  padding: 8px 12px;
   background: var(--card);
   border-bottom: 1px solid var(--border);
   z-index: 10;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.titleRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--accent);
 }
 
 .title {
@@ -43,6 +61,41 @@
   border-bottom: 2px solid var(--accent);
   padding-bottom: 10px;
   width: 100%;
+}
+
+.titleRow .title {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.boardToggle,
+.boardToggleOn {
+  flex: 0 0 auto;
+  margin-bottom: 2px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: #fff;
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.boardToggleOn {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.rowDeleteBtn {
+  border: 0;
+  background: transparent;
+  color: #8d4545;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .syncBadge {
@@ -1242,16 +1295,204 @@
   --lane-wash: #fbf8f3;
 }
 
-.orderLane[data-tone='0'] { --lane: #8a5a2b; --lane-bg: #f6efe4; --lane-wash: #fbf8f3; }
-.orderLane[data-tone='1'] { --lane: #2f6fad; --lane-bg: #e7f0f8; --lane-wash: #f5f9fc; }
-.orderLane[data-tone='2'] { --lane: #2f7d4f; --lane-bg: #e7f4ec; --lane-wash: #f4faf6; }
-.orderLane[data-tone='3'] { --lane: #7a4ea3; --lane-bg: #f3eaf8; --lane-wash: #faf6fc; }
-.orderLane[data-tone='4'] { --lane: #c4546a; --lane-bg: #fbecef; --lane-wash: #fdf7f8; }
-.orderLane[data-tone='5'] { --lane: #1f7a84; --lane-bg: #e6f4f5; --lane-wash: #f4fbfb; }
-.orderLane[data-tone='6'] { --lane: #d06a1a; --lane-bg: #fdf0e4; --lane-wash: #fef8f3; }
-.orderLane[data-tone='7'] { --lane: #3a4e9a; --lane-bg: #e8ebf7; --lane-wash: #f6f7fb; }
-.orderLane[data-tone='8'] { --lane: #a33d78; --lane-bg: #f8eaf3; --lane-wash: #fdf6fa; }
-.orderLane[data-tone='9'] { --lane: #6a7a22; --lane-bg: #f3f6e4; --lane-wash: #fafbf4; }
+.orderLane[data-tone='0'],
+.progressColumn[data-tone='0'] { --lane: #8a5a2b; --lane-bg: #f6efe4; --lane-wash: #fbf8f3; }
+.orderLane[data-tone='1'],
+.progressColumn[data-tone='1'] { --lane: #2f6fad; --lane-bg: #e7f0f8; --lane-wash: #f5f9fc; }
+.orderLane[data-tone='2'],
+.progressColumn[data-tone='2'] { --lane: #2f7d4f; --lane-bg: #e7f4ec; --lane-wash: #f4faf6; }
+.orderLane[data-tone='3'],
+.progressColumn[data-tone='3'] { --lane: #7a4ea3; --lane-bg: #f3eaf8; --lane-wash: #faf6fc; }
+.orderLane[data-tone='4'],
+.progressColumn[data-tone='4'] { --lane: #c4546a; --lane-bg: #fbecef; --lane-wash: #fdf7f8; }
+.orderLane[data-tone='5'],
+.progressColumn[data-tone='5'] { --lane: #1f7a84; --lane-bg: #e6f4f5; --lane-wash: #f4fbfb; }
+.orderLane[data-tone='6'],
+.progressColumn[data-tone='6'] { --lane: #d06a1a; --lane-bg: #fdf0e4; --lane-wash: #fef8f3; }
+.orderLane[data-tone='7'],
+.progressColumn[data-tone='7'] { --lane: #3a4e9a; --lane-bg: #e8ebf7; --lane-wash: #f6f7fb; }
+.orderLane[data-tone='8'],
+.progressColumn[data-tone='8'] { --lane: #a33d78; --lane-bg: #f8eaf3; --lane-wash: #fdf6fa; }
+.orderLane[data-tone='9'],
+.progressColumn[data-tone='9'] { --lane: #6a7a22; --lane-bg: #f3f6e4; --lane-wash: #fafbf4; }
+
+.progressWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.boardStats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.boardStat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+}
+
+.boardStat span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.boardStat strong {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.boardStatToday strong {
+  color: #c2410c;
+}
+
+.boardModes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.boardMode,
+.boardModeOn {
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.boardMode {
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text);
+}
+
+.boardModeOn {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.progressBoard {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 10px;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  padding-bottom: 8px;
+  text-align: left;
+}
+
+.progressColumn {
+  flex: 0 0 calc((100% - 20px) / 2.15);
+  min-width: 220px;
+  max-height: calc(100vh - 280px);
+  overflow-y: auto;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--lane-wash, #fbf8f3);
+}
+
+@media (max-width: 720px) {
+  .progressColumn {
+    flex-basis: 84%;
+    min-width: 0;
+  }
+}
+
+.progressCount,
+.progressEmpty,
+.progressHint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.progressHint {
+  width: 100%;
+  margin: 0 0 10px;
+  text-align: center;
+}
+
+.progressCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--lane, #8a5a2b) 28%, #e7e5e4);
+  border-radius: 12px;
+  background: var(--lane-wash, #fbf8f3);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.progressCard strong {
+  font-size: 15px;
+}
+
+.progressMarks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.progressMarks em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lane, #8a5a2b);
+}
+
+.progressDue {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.progressMore {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.progressDetail {
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fff;
+  white-space: pre-wrap;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 600;
+}
 
 .orderLane + .orderLane {
   margin-top: 18px;

@@ -2,14 +2,14 @@ import { useState, useCallback, useEffect, useRef, type PointerEvent as ReactPoi
 import { supabase } from './lib/supabase'
 import { getDateKey, fetchOpenOrders, fetchOrderById, fetchOrdersForMonth, insertOrder, deleteOrder, updateOrder, saveOrderAmount, orderDateKey, mergeMonthOrders, pingOrders } from './lib/orderSync'
 import { getLedgerSession, matchesSharedLedgerPassword } from './lib/ledgerPassword'
-import { changeShopPin, isShopSessionOpen, lockShopSession, matchesShopPin, newPinAccepted, shopPinMessage } from './lib/shopPin'
+import { changeShopPin, isShopSessionOpen, lockShopSession, matchesShopPin, newPinAccepted, resumeShopByIp, shopPinMessage } from './lib/shopPin'
 import { applyShopToken, readShopToken } from './lib/shopSession'
 import { clearOrderDraft, draftHasContent, readOrderDraft, writeOrderDraft, type OrderDraft } from './lib/orderDraft'
 import { deleteJobId, dropCheckJobs, readCheckQueue, saveJobId, upsertCheckJob, writeCheckQueue, type CheckJob } from './lib/checkQueue'
 import { ORDER_TYPE_LABELS, buildOrdersPrintHtml, compactBlock, dateFromKey, dateKeyFromDate, formatOrderText, orderIsExpense, resolveDelivery, scheduledDueDay, signedExpenseAmount, storedDueLabel, tshirtSizeNote } from './lib/orderFormat'
 import { LedgerView, currentMonthKey, shiftMonth } from './LedgerView'
 import { InventoryView, ShopNav } from './InventoryView'
-import { OrderQueues } from './OrderQueues'
+import { OrderQueues, ProgressBoard } from './OrderQueues'
 import { stockTabAlert, type CheckRequest, type StockTabAlert } from './lib/inventoryChecks'
 import { applyOrderEvent, cancelPendingChecks, emptyInventory, loadInventory, loadStockAlert, saveRequest, subscribeInventory, type InventorySnapshot } from './lib/inventorySync'
 import { ProofDialog } from './ProofDialog'
@@ -141,6 +141,7 @@ function App() {
   const [checkJobs, setCheckJobs] = useState<CheckJob[]>(() => readCheckQueue())
   const checkJobsRef = useRef(checkJobs)
   checkJobsRef.current = checkJobs
+  const [boardOpen, setBoardOpen] = useState(false)
 
   /** 완료하지 않은 발주서를 인쇄 목록으로 불러오고, 서버가 응답하는지도 확인 */
   useEffect(() => {
@@ -186,6 +187,19 @@ function App() {
       cancel = true
       unsubscribeInventory()
       window.removeEventListener('focus', onFocus)
+    }
+  }, [shopOpen])
+
+  useEffect(() => {
+    if (shopOpen) return
+    let cancel = false
+    void resumeShopByIp().then(ok => {
+      if (cancel || !ok) return
+      setShopOpen(true)
+      window.dispatchEvent(new Event('bubupop-shop-open'))
+    })
+    return () => {
+      cancel = true
     }
   }, [shopOpen])
 
@@ -462,12 +476,18 @@ function App() {
   const updatePopItem = useCallback((i: number, field: keyof PopItem, value: string | number) => {
     setPopItems(prev => prev.map((item, idx) => (idx === i ? { ...item, [field]: value } : item)))
   }, [])
+  const removePopItem = useCallback((index: number) => {
+    setPopItems(prev => prev.filter((_, i) => i !== index))
+  }, [])
 
   const addStickerItem = useCallback(() => {
     setStickerItems(prev => [...prev, { material: '', width: '', height: '', quantity: 0 }])
   }, [])
   const updateStickerItem = useCallback((i: number, field: keyof StickerItem, value: string | number) => {
     setStickerItems(prev => prev.map((item, idx) => (idx === i ? { ...item, [field]: value } : item)))
+  }, [])
+  const removeStickerItem = useCallback((index: number) => {
+    setStickerItems(prev => prev.filter((_, i) => i !== index))
   }, [])
 
   const addDtfItem = useCallback(() => {
@@ -476,6 +496,9 @@ function App() {
   const updateDtfItem = useCallback((i: number, field: keyof DtfItem, value: string | number) => {
     setDtfItems(prev => prev.map((item, idx) => (idx === i ? { ...item, [field]: value } : item)))
   }, [])
+  const removeDtfItem = useCallback((index: number) => {
+    setDtfItems(prev => prev.filter((_, i) => i !== index))
+  }, [])
 
   const addUvItem = useCallback(() => {
     setUvItems(prev => [...prev, { size: '', quantity: 0 }])
@@ -483,12 +506,18 @@ function App() {
   const updateUvItem = useCallback((i: number, field: keyof UvItem, value: string | number) => {
     setUvItems(prev => prev.map((item, idx) => (idx === i ? { ...item, [field]: value } : item)))
   }, [])
+  const removeUvItem = useCallback((index: number) => {
+    setUvItems(prev => prev.filter((_, i) => i !== index))
+  }, [])
 
   const addCardBannerItem = useCallback(() => {
     setCardBannerItems(prev => [...prev, { size: '', quantity: 0 }])
   }, [])
   const updateCardBannerItem = useCallback((i: number, field: keyof CardBannerItem, value: string | number) => {
     setCardBannerItems(prev => prev.map((item, idx) => (idx === i ? { ...item, [field]: value } : item)))
+  }, [])
+  const removeCardBannerItem = useCallback((index: number) => {
+    setCardBannerItems(prev => prev.filter((_, i) => i !== index))
   }, [])
 
   const handleTshirtDesignUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1450,9 +1479,19 @@ function App() {
 
   if (screen === 'main') {
     return (
-      <div className={styles.wrapper}>
+      <div className={`${styles.wrapper} ${boardOpen ? styles.boardPage : ''}`}>
         {proofLayer}
-        <h1 className={styles.title}>발주서 발행기</h1>
+        <div className={styles.titleRow}>
+          <h1 className={styles.title}>발주서 발행기</h1>
+          <button
+            type="button"
+            className={boardOpen ? styles.boardToggleOn : styles.boardToggle}
+            aria-pressed={boardOpen}
+            onClick={() => setBoardOpen(open => !open)}
+          >
+            작업진행판
+          </button>
+        </div>
         <ShopNav alert={tabAlert} current="orders" syncState={syncState} onOrders={goMain} onStock={openStockScreen} />
         {draftOffer ? (
           <div className={styles.editBanner}>
@@ -1477,6 +1516,12 @@ function App() {
           </div>
         ) : null}
 
+        {boardOpen ? (
+          <>
+            <ProgressBoard orders={orderList} lists={orderLists} />
+          </>
+        ) : (
+        <>
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>주문자 이름</h2>
           <input
@@ -1604,6 +1649,8 @@ function App() {
           onSaveCheck={saveCheck}
           onOpenStock={openStock}
         />
+        </>
+        )}
 
         {askLedgerPw ? (
           <form
@@ -1807,6 +1854,7 @@ function App() {
               <th>사이즈</th>
               <th>수량</th>
               <th>메모</th>
+              <th>삭제</th>
             </tr>
           </thead>
           <tbody>
@@ -1870,6 +1918,9 @@ function App() {
                     className={styles.tableMemoInput}
                   />
                 </td>
+                <td>
+                  <button type="button" className={styles.rowDeleteBtn} onClick={() => removePopItem(i)}>삭제</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1898,6 +1949,7 @@ function App() {
               <th>사이즈 (가로×세로)</th>
               <th>수량</th>
               <th>메모</th>
+              <th>삭제</th>
             </tr>
           </thead>
           <tbody>
@@ -1955,6 +2007,9 @@ function App() {
                     className={styles.tableMemoInputSticker}
                   />
                 </td>
+                <td>
+                  <button type="button" className={styles.rowDeleteBtn} onClick={() => removeStickerItem(i)}>삭제</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1982,6 +2037,7 @@ function App() {
               <th>사이즈</th>
               <th>수량</th>
               <th>메모</th>
+              <th>삭제</th>
             </tr>
           </thead>
           <tbody>
@@ -2012,6 +2068,9 @@ function App() {
                     className={styles.tableMemoInput}
                   />
                 </td>
+                <td>
+                  <button type="button" className={styles.rowDeleteBtn} onClick={() => removeDtfItem(i)}>삭제</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -2039,6 +2098,7 @@ function App() {
               <th>사이즈</th>
               <th>수량</th>
               <th>메모</th>
+              <th>삭제</th>
             </tr>
           </thead>
           <tbody>
@@ -2068,6 +2128,9 @@ function App() {
                     onChange={e => updateUvItem(i, 'memo', e.target.value)}
                     className={styles.tableMemoInput}
                   />
+                </td>
+                <td>
+                  <button type="button" className={styles.rowDeleteBtn} onClick={() => removeUvItem(i)}>삭제</button>
                 </td>
               </tr>
             ))}
@@ -2135,6 +2198,7 @@ function App() {
               <th>사이즈</th>
               <th>수량</th>
               <th>메모</th>
+              <th>삭제</th>
             </tr>
           </thead>
           <tbody>
@@ -2164,6 +2228,9 @@ function App() {
                     onChange={e => updateCardBannerItem(i, 'memo', e.target.value)}
                     className={styles.tableMemoInput}
                   />
+                </td>
+                <td>
+                  <button type="button" className={styles.rowDeleteBtn} onClick={() => removeCardBannerItem(i)}>삭제</button>
                 </td>
               </tr>
             ))}
