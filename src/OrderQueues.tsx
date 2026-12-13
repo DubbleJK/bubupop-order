@@ -657,7 +657,13 @@ export function ProgressBoard({
     const handle = event.currentTarget
     const startX = event.clientX
     const startY = event.clientY
+    let lastX = startX
+    let lastY = startY
     let started = false
+    let gesture: 'pending' | 'scroll' | 'armed' = 'pending'
+    const holdTimer = window.setTimeout(() => {
+      if (gesture === 'pending') gesture = 'armed'
+    }, 300)
     const place = (ev: PointerEvent) => {
       const hit = document.elementFromPoint(ev.clientX, ev.clientY)
       const card = hit?.closest<HTMLElement>('[data-board-index]')
@@ -687,11 +693,30 @@ export function ProgressBoard({
         rememberDrop({ column, index: col.querySelectorAll('[data-board-index]').length })
       }
     }
+    const scrollBoard = (ev: PointerEvent) => {
+      const column = handle.closest<HTMLElement>('[data-board-col]')
+      const scroller = column?.querySelector<HTMLElement>('[data-board-scroll]')
+      const board = document.querySelector<HTMLElement>('[data-board-x]')
+      if (scroller) scroller.scrollTop -= ev.clientY - lastY
+      if (board) board.scrollLeft -= ev.clientX - lastX
+      lastX = ev.clientX
+      lastY = ev.clientY
+    }
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - startX
       const dy = ev.clientY - startY
+      if (gesture === 'pending') {
+        if (Math.hypot(dx, dy) < 8) return
+        gesture = 'scroll'
+        window.clearTimeout(holdTimer)
+      }
+      if (gesture === 'scroll') {
+        ev.preventDefault()
+        scrollBoard(ev)
+        return
+      }
       if (!started) {
-        if (Math.hypot(dx, dy) < 6) return
+        if (Math.hypot(dx, dy) < 8) return
         started = true
         try {
           handle.setPointerCapture(pointerId)
@@ -704,18 +729,19 @@ export function ProgressBoard({
       place(ev)
     }
     const end = () => {
+      window.clearTimeout(holdTimer)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
       const target = dropRef.current
       rememberDrop(null)
       setDraggingId(null)
-      if (started) skipClick.current = true
+      if (started || gesture === 'scroll') skipClick.current = true
       if (!started || !target) return
       if (mode === 'group') onMoveGroup(id, target.column, target.index)
       else onMoveDate(id, target.column, target.index)
     }
-    window.addEventListener('pointermove', move)
+    window.addEventListener('pointermove', move, { passive: false })
     window.addEventListener('pointerup', end)
     window.addEventListener('pointercancel', end)
   }

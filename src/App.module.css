@@ -1661,7 +1661,7 @@
   margin: 0 0 12px;
   padding: 16px;
   touch-action: none;
-  cursor: grab;
+  cursor: default;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
   background: linear-gradient(rgba(226, 232, 240, 0.7), rgba(226, 232, 240, 0.7)), #f8fafc;
@@ -1681,6 +1681,7 @@
 
 .progressCardDragging {
   opacity: 0.45;
+  cursor: grabbing;
 }
 
 .progressCardBefore {
