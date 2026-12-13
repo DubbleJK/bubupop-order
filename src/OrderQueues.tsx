@@ -771,11 +771,12 @@ export function ProgressBoard({
                 const open = openId === item.id
                 const before = drop?.column === column.id && drop.index === index
                 const summary = cardSummary(item)
+                const alert = due.urgent || shipBucket(item, today, tomorrow) === 'today'
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    className={`${styles.progressCard} ${draggingId === item.id ? styles.progressCardDragging : ''} ${before ? styles.progressCardBefore : ''}`}
+                    className={`${styles.progressCard} ${alert ? styles.progressCardAlert : ''} ${draggingId === item.id ? styles.progressCardDragging : ''} ${before ? styles.progressCardBefore : ''}`}
                     data-board-index={index}
                     aria-expanded={open}
                     onPointerDown={event => startCardDrag(event, item.id)}
