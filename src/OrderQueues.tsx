@@ -718,6 +718,7 @@ export function ProgressBoard({
       if (!started) {
         if (Math.hypot(dx, dy) < 8) return
         started = true
+        window.getSelection()?.removeAllRanges()
         try {
           handle.setPointerCapture(pointerId)
         } catch {
@@ -806,6 +807,7 @@ export function ProgressBoard({
                     data-board-index={index}
                     aria-expanded={open}
                     onPointerDown={event => startCardDrag(event, item.id)}
+                    onContextMenu={event => event.preventDefault()}
                     onClick={() => {
                       if (skipClick.current) {
                         skipClick.current = false

@@ -1669,6 +1669,15 @@
   text-align: left;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
   transition: box-shadow 0.15s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.progressCard * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .progressCard:hover {
