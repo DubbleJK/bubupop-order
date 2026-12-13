@@ -9,7 +9,7 @@ import { deleteJobId, dropCheckJobs, readCheckQueue, saveJobId, upsertCheckJob, 
 import { ORDER_TYPE_LABELS, buildOrdersPrintHtml, compactBlock, dateFromKey, dateKeyFromDate, formatOrderText, orderIsExpense, resolveDelivery, scheduledDueDay, signedExpenseAmount, storedDueLabel, tshirtSizeNote } from './lib/orderFormat'
 import { LedgerView, currentMonthKey, shiftMonth } from './LedgerView'
 import { InventoryView, ShopNav } from './InventoryView'
-import { OrderQueues, ProgressBoard } from './OrderQueues'
+import { OrderQueues, ProgressBoard, arrangeShipOrders } from './OrderQueues'
 import { stockTabAlert, type CheckRequest, type StockTabAlert } from './lib/inventoryChecks'
 import { applyOrderEvent, cancelPendingChecks, emptyInventory, loadInventory, loadStockAlert, saveRequest, subscribeInventory, type InventorySnapshot } from './lib/inventorySync'
 import { ProofDialog } from './ProofDialog'
@@ -142,6 +142,8 @@ function App() {
   const checkJobsRef = useRef(checkJobs)
   checkJobsRef.current = checkJobs
   const [boardOpen, setBoardOpen] = useState(false)
+  const [boardRefreshing, setBoardRefreshing] = useState(false)
+  const [boardMoveError, setBoardMoveError] = useState('')
 
   /** 완료하지 않은 발주서를 인쇄 목록으로 불러오고, 서버가 응답하는지도 확인 */
   useEffect(() => {
@@ -217,6 +219,74 @@ function App() {
       window.removeEventListener('focus', lockIfExpired)
     }
   }, [shopOpen])
+
+  const reloadBoard = useCallback(async () => {
+    setBoardRefreshing(true)
+    setBoardMoveError('')
+    try {
+      const [lists, result] = await Promise.all([loadOrderLists(), fetchOpenOrders()])
+      setOrderLists(withBuiltinLists(lists))
+      if (result.error) {
+        setSyncState('error')
+        setBoardMoveError('다시 불러오지 못했습니다.')
+        return
+      }
+      setSyncState('on')
+      setOrderList(result.orders)
+    } catch {
+      setBoardMoveError('다시 불러오지 못했습니다.')
+    } finally {
+      setBoardRefreshing(false)
+    }
+  }, [])
+
+  const moveBoardGroup = useCallback((id: string, lane: string, index: number) => {
+    const prev = orderListRef.current
+    const next = moveOrder(prev, id, lane, index, orderLists)
+    if (!next) return
+    setBoardMoveError('')
+    setOrderList(next)
+    const changed = next.filter(item => {
+      const before = prev.find(order => order.id === item.id)
+      return !!before && (before.listLane !== item.listLane || before.listRank !== item.listRank)
+    })
+    void Promise.all(changed.map(item => updateOrder(item, { includeMoney: false }))).then(results => {
+      if (results.some(ok => !ok)) {
+        setOrderList(prev)
+        setBoardMoveError('목록 이동을 저장하지 못했습니다.')
+        setSyncState('error')
+      }
+    })
+  }, [orderLists])
+
+  const moveBoardDate = useCallback((id: string, columnId: string, index: number) => {
+    const prev = orderListRef.current
+    const today = dateKeyFromDate(new Date())
+    const tomorrowDate = new Date()
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1)
+    const tomorrow = dateKeyFromDate(tomorrowDate)
+    const next = arrangeShipOrders(prev, id, columnId, index, today, tomorrow)
+    if (!next) return
+    setBoardMoveError('')
+    setOrderList(next)
+    const moved = next.find(order => order.id === id)
+    if (editingOrderId === id && moved?.dueDate) {
+      setDueDateInput(moved.dueDate)
+      setOriginalDueDate(moved.dueDate)
+      setDueDateTouched(true)
+    }
+    const changed = next.filter(item => {
+      const before = prev.find(order => order.id === item.id)
+      return !!before && (before.shipRank !== item.shipRank || before.dueDate !== item.dueDate)
+    })
+    void Promise.all(changed.map(item => updateOrder(item, { includeMoney: false }))).then(results => {
+      if (results.some(ok => !ok)) {
+        setOrderList(prev)
+        setBoardMoveError('순서를 저장하지 못했습니다.')
+        setSyncState('error')
+      }
+    })
+  }, [editingOrderId])
 
   const goToOrderDetail = useCallback((type: OrderType) => {
     setOrderType(type)
@@ -1477,17 +1547,34 @@ function App() {
     )
   }
 
+  if (screen === 'main' && boardOpen) {
+    return (
+      <ProgressBoard
+        orders={orderList}
+        lists={orderLists}
+        refreshing={boardRefreshing}
+        moveError={boardMoveError}
+        onRefresh={() => { void reloadBoard() }}
+        onClose={() => setBoardOpen(false)}
+        onMoveGroup={moveBoardGroup}
+        onMoveDate={moveBoardDate}
+      />
+    )
+  }
+
   if (screen === 'main') {
     return (
-      <div className={`${styles.wrapper} ${boardOpen ? styles.boardPage : ''}`}>
+      <div className={styles.wrapper}>
         {proofLayer}
         <div className={styles.titleRow}>
           <h1 className={styles.title}>발주서 발행기</h1>
           <button
             type="button"
-            className={boardOpen ? styles.boardToggleOn : styles.boardToggle}
-            aria-pressed={boardOpen}
-            onClick={() => setBoardOpen(open => !open)}
+            className={styles.boardToggle}
+            onClick={() => {
+              setBoardOpen(true)
+              void reloadBoard()
+            }}
           >
             작업진행판
           </button>
@@ -1516,12 +1603,6 @@ function App() {
           </div>
         ) : null}
 
-        {boardOpen ? (
-          <>
-            <ProgressBoard orders={orderList} lists={orderLists} />
-          </>
-        ) : (
-        <>
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>주문자 이름</h2>
           <input
@@ -1649,8 +1730,6 @@ function App() {
           onSaveCheck={saveCheck}
           onOpenStock={openStock}
         />
-        </>
-        )}
 
         {askLedgerPw ? (
           <form

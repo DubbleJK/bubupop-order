@@ -444,6 +444,45 @@ function compileOrder(input: OrderHeaderInput): CompiledOrder {
   }
 }
 
+export interface BoardItemLine {
+  category: string
+  spec: string
+  quantity: string
+  memo: string
+}
+
+/** 진행판에서 펼칠 때 쓰는 품목 줄. 발주서 머리말은 넣지 않는다. */
+export function boardItemLines(input: OrderHeaderInput, fullText = ''): { rows: BoardItemLine[]; note: string } {
+  if (input.orderBlocks.length) {
+    const order = compileOrder(input)
+    return {
+      rows: order.rows.map(row => ({
+        category: row.category,
+        spec: row.lines.filter(Boolean).join(' · '),
+        quantity: row.quantity,
+        memo: row.memo,
+      })),
+      note: order.memo,
+    }
+  }
+  const rows: BoardItemLine[] = []
+  const lines = fullText.split('\n')
+  lines.forEach(line => {
+    const head = line.match(/^\s*\d+\.\s*\[([^\]]+)\]\s*(.*)$/)
+    if (head) {
+      rows.push({ category: head[1].trim(), spec: head[2].trim(), quantity: '', memo: '' })
+      return
+    }
+    const last = rows[rows.length - 1]
+    if (!last) return
+    const qty = line.match(/수량\s+(\S+)/)
+    const memo = line.match(/메모\s+(.+)$/)
+    if (qty) last.quantity = qty[1]
+    if (memo) last.memo = memo[1].trim()
+  })
+  return { rows, note: input.memo.trim() }
+}
+
 export function formatOrderText(input: OrderHeaderInput): string {
   const order = compileOrder(input)
   const lines: string[] = []

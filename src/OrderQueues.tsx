@@ -1,5 +1,5 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { dateFromKey, dateKeyFromDate, deliveryView, formatKoreanDate, formatOrderText, orderWrittenAt, scheduledDueDay } from './lib/orderFormat'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { ORDER_TYPE_LABELS, boardItemLines, dateFromKey, dateKeyFromDate, deliveryView, formatKoreanDate, formatOrderText, orderWrittenAt, scheduledDueDay } from './lib/orderFormat'
 import { FINAL_LANE, groupByLane, laneIdsFor, listTone, PRINT_LANE, type OrderListDef } from './lib/orderLanes'
 import type { OrderListItem } from './types'
 import { checkPhrase, type CheckRequest } from './lib/inventoryChecks'
@@ -12,6 +12,141 @@ function dueLineOf(item: OrderListItem): { text: string; urgent: boolean } {
   if (!due) return { text: view.display, urgent: view.urgent }
   const date = formatKoreanDate(due).replace(/^\d{4}년\s*/, '')
   return { text: `${view.urgent ? '당일/긴급' : '납기'} ${date}`, urgent: view.urgent }
+}
+
+function boardDue(item: OrderListItem): { text: string; urgent: boolean } {
+  const due = dueLineOf(item)
+  const date = due.text.replace(/^(당일\/긴급|납기)\s*/, '')
+  return { text: date || due.text, urgent: due.urgent }
+}
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+
+function shortDate(date: Date): string {
+  return `${date.getMonth() + 1}/${date.getDate()}(${WEEKDAYS[date.getDay()]})`
+}
+
+function writtenDate(item: OrderListItem): string {
+  const fromKey = item.dateKey ? dateFromKey(item.dateKey) : null
+  return shortDate(fromKey ?? orderWrittenAt(item))
+}
+
+function dueDateText(item: OrderListItem): string {
+  const due = scheduledDueDay(item)
+  if (!due) return item.deliveryLabel.trim() || '미입력'
+  return shortDate(due)
+}
+
+function checkText(item: OrderListItem): string {
+  return [
+    item.taxInvoice ? '세금계산서' : '',
+    item.quick ? '퀵' : '',
+    item.parcel ? '택배' : '',
+    item.visitPickup ? '방문수령' : '',
+  ].filter(Boolean).join(' · ')
+}
+
+const PILL_BY_LABEL: Record<string, string> = {
+  POP: 'pop',
+  DTF: 'dtf',
+  '스티커': 'sticker',
+  'UV출력물': 'uv',
+  '티셔츠': 'tshirt',
+  '명함': 'card',
+  '배너': 'banner',
+}
+
+function columnTheme(title: string, id: string, tone: string): string {
+  if (id === PRINT_LANE || title === '할일 목록') return 'amber'
+  if (title.includes('월요일')) return 'emerald'
+  if (title.includes('은진')) return 'orange'
+  if (title.includes('확인')) return 'blue'
+  if (title.includes('컨펌')) return 'pink'
+  if (id === 'today') return 'rose'
+  if (id === 'tomorrow') return 'blue'
+  if (id === 'later' || id === 'none') return 'slate'
+  const themes = ['amber', 'blue', 'emerald', 'purple', 'rose', 'teal', 'orange', 'indigo', 'pink', 'lime']
+  return themes[Number(tone)] || 'slate'
+}
+
+function cardPills(item: OrderListItem, urgent: boolean): { kind: string; label: string }[] {
+  const labels = new Set<string>()
+  item.orderBlocks?.forEach(block => {
+    const label = ORDER_TYPE_LABELS[block.orderType]
+    if (label && label !== '지출') labels.add(label)
+  })
+  if (labels.size === 0 && item.orderProduct.trim()) {
+    item.orderProduct.split(/[,+/·]/).map(part => part.trim()).filter(Boolean).forEach(part => labels.add(part))
+  }
+  const pills = [...labels].map(label => ({ kind: PILL_BY_LABEL[label] || 'plain', label }))
+  if (item.parcel) pills.push({ kind: 'parcel', label: '택배' })
+  if (item.visitPickup) pills.push({ kind: 'visit', label: '방문수령' })
+  if (item.quick) pills.push({ kind: 'quick', label: '퀵' })
+  if (urgent) pills.push({ kind: 'urgent', label: '당일/긴급' })
+  return pills
+}
+
+function BoardDetail({ item }: { item: OrderListItem }) {
+  const detail = boardItemLines({
+    ordererName: item.ordererName,
+    orderChannel: item.orderChannel,
+    deliveryDate: item.deliveryDate,
+    deliveryDateOther: item.deliveryDateOther,
+    memo: item.memo,
+    orderBlocks: item.orderBlocks ?? [],
+    writtenAt: item.dateKey ? dateFromKey(item.dateKey) ?? orderWrittenAt(item) : orderWrittenAt(item),
+    dueDate: item.dueDate,
+    asOf: new Date(),
+    taxInvoice: item.taxInvoice,
+    quick: item.quick,
+    parcel: item.parcel,
+    visitPickup: item.visitPickup,
+  }, item.fullText)
+  const checks = checkText(item)
+  const facts = [
+    { label: '작성일', value: writtenDate(item) },
+    { label: '채널', value: item.orderChannel.trim() || '미입력' },
+    { label: '수령일', value: dueDateText(item) },
+    ...(checks ? [{ label: '추가체크', value: checks }] : []),
+  ]
+  return (
+    <div className={styles.progressDetail} data-board-detail="" onClick={event => event.stopPropagation()}>
+      <div className={styles.progressFacts}>
+        {facts.map(fact => (
+          <div key={fact.label} className={styles.progressFact}>
+            <span>{fact.label}</span>
+            <strong>{fact.value}</strong>
+          </div>
+        ))}
+      </div>
+      {detail.note ? (
+        <div className={styles.progressNote}>
+          <span>추가 지시</span>
+          <strong>{detail.note}</strong>
+        </div>
+      ) : null}
+      {detail.rows.length === 0 ? <p className={styles.progressItemEmpty}>품목 없음</p> : null}
+      {detail.rows.map((row, index) => (
+        <div key={`${row.category}-${index}`} className={styles.progressItem}>
+          <p className={styles.progressItemName}>[{row.category}] {row.spec}</p>
+          {row.quantity && row.quantity !== '미입력' || row.memo ? (
+            <p className={styles.progressItemMeta}>
+              {row.quantity && row.quantity !== '미입력' ? <span className={styles.progressQty}>수량 {row.quantity}</span> : null}
+              {row.memo ? <span>{row.memo}</span> : null}
+            </p>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function cardSummary(item: OrderListItem): string {
+  const memo = item.memo.trim()
+  if (memo) return memo
+  const channel = item.orderChannel.trim()
+  if (channel) return channel
+  return item.deliveryLabel.trim()
 }
 
 function OrderLane({
@@ -345,41 +480,131 @@ function shipColumns(orders: OrderListItem[], today: string): { id: string; titl
   const tomorrowDate = new Date()
   tomorrowDate.setDate(tomorrowDate.getDate() + 1)
   const tomorrow = dateKeyFromDate(tomorrowDate)
-  const groups = new Map<string, OrderListItem[]>()
+  const todayItems: OrderListItem[] = []
+  const tomorrowItems: OrderListItem[] = []
+  const laterItems: OrderListItem[] = []
+  const noneItems: OrderListItem[] = []
   orders.forEach(item => {
     const key = shipDayKey(item)
-    const bucket = key === '' ? 'none' : key <= today ? 'today' : key
-    const list = groups.get(bucket) || []
-    list.push(item)
-    groups.set(bucket, list)
+    if (!key) noneItems.push(item)
+    else if (key <= today) todayItems.push(item)
+    else if (key === tomorrow) tomorrowItems.push(item)
+    else laterItems.push(item)
   })
-  const keys = [...groups.keys()].sort((a, b) => {
-    if (a === 'today') return -1
-    if (b === 'today') return 1
-    if (a === 'none') return 1
-    if (b === 'none') return -1
-    return a < b ? -1 : 1
+  const columns = [
+    { id: 'today', title: '오늘 출고', tone: '4', items: byShipRank(todayItems) },
+    { id: 'tomorrow', title: '내일 출고', tone: '6', items: byShipRank(tomorrowItems) },
+    { id: 'later', title: '이후 출고', tone: '2', items: byShipRank(laterItems) },
+  ]
+  if (noneItems.length > 0) columns.push({ id: 'none', title: '날짜 없음', tone: '1', items: byShipRank(noneItems) })
+  return columns
+}
+
+function byShipRank(items: OrderListItem[]): OrderListItem[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const left = a.item.shipRank
+      const right = b.item.shipRank
+      if (typeof left === 'number' && typeof right === 'number' && left !== right) return left - right
+      if (typeof left === 'number') return -1
+      if (typeof right === 'number') return 1
+      return a.index - b.index
+    })
+    .map(row => row.item)
+}
+
+/** 출고일 칸에서 순서를 바꾸고, 다른 칸이면 납기일도 그 칸에 맞춘다. 변화가 없으면 null */
+export function arrangeShipOrders(
+  items: OrderListItem[],
+  id: string,
+  columnId: string,
+  index: number,
+  today: string,
+  tomorrow: string,
+): OrderListItem[] | null {
+  const groups = new Map<string, OrderListItem[]>()
+  ;['today', 'tomorrow', 'later', 'none'].forEach(key => groups.set(key, []))
+  items.forEach(item => {
+    const key = shipBucket(item, today, tomorrow)
+    groups.get(key)?.push(item)
   })
-  if (keys.length === 0) {
-    return [{ id: 'today', title: '오늘 출고', tone: '4', items: [] }]
+  groups.forEach((list, key) => groups.set(key, byShipRank(list)))
+  const fromKey = [...groups.keys()].find(key => groups.get(key)?.some(item => item.id === id))
+  if (!fromKey || !groups.has(columnId)) return null
+  if (columnId === 'none' && fromKey !== 'none') return null
+  const from = groups.get(fromKey) ?? []
+  const fromIndex = from.findIndex(item => item.id === id)
+  let toIndex = index
+  if (fromKey === columnId && fromIndex < toIndex) toIndex -= 1
+  toIndex = Math.max(0, toIndex)
+  if (fromKey === columnId && fromIndex === toIndex) return null
+  const moving: OrderListItem = { ...from[fromIndex] }
+  if (fromKey !== columnId) {
+    const dueKey = dueKeyForShipColumn(columnId)
+    if (!dueKey) return null
+    moving.dueDate = dueKey
   }
-  return keys.map(key => ({
-    id: key,
-    title: key === 'today' ? '오늘 출고' : key === tomorrow ? '내일 출고' : key === 'none' ? '날짜 없음' : formatKoreanDate(dateFromKey(key) ?? new Date()).replace(/^\d{4}년\s*/, ''),
-    tone: key === 'today' ? '4' : key === tomorrow ? '6' : key === 'none' ? '1' : '2',
-    items: groups.get(key) ?? [],
-  }))
+  const nextFrom = from.filter(item => item.id !== id)
+  const dest = fromKey === columnId ? nextFrom : [...(groups.get(columnId) ?? [])]
+  dest.splice(Math.min(toIndex, dest.length), 0, moving)
+  const ranked = new Map<string, OrderListItem>()
+  const touched = fromKey === columnId ? [dest] : [nextFrom, dest]
+  touched.forEach(list => {
+    list.forEach((item, rank) => ranked.set(item.id, { ...item, shipRank: rank }))
+  })
+  return items.map(item => ranked.get(item.id) ?? item)
+}
+
+function shipBucket(item: OrderListItem, today: string, tomorrow: string): string {
+  const key = shipDayKey(item)
+  if (!key) return 'none'
+  if (key <= today) return 'today'
+  if (key === tomorrow) return 'tomorrow'
+  return 'later'
+}
+
+function dueKeyForShipColumn(columnId: string): string | null {
+  const today = new Date()
+  if (columnId === 'today') return dateKeyFromDate(today)
+  if (columnId === 'tomorrow') {
+    const next = new Date(today)
+    next.setDate(next.getDate() + 1)
+    return dateKeyFromDate(next)
+  }
+  if (columnId === 'later') {
+    const next = new Date(today)
+    next.setDate(next.getDate() + 2)
+    return dateKeyFromDate(next)
+  }
+  return null
 }
 
 export function ProgressBoard({
   orders,
   lists,
+  refreshing,
+  moveError,
+  onRefresh,
+  onClose,
+  onMoveGroup,
+  onMoveDate,
 }: {
   orders: OrderListItem[]
   lists: OrderListDef[]
+  refreshing: boolean
+  moveError: string
+  onRefresh: () => void
+  onClose: () => void
+  onMoveGroup: (id: string, lane: string, index: number) => void
+  onMoveDate: (id: string, columnId: string, index: number) => void
 }) {
   const [mode, setMode] = useState<'group' | 'date'>('group')
   const [openId, setOpenId] = useState<string | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ column: string; index: number } | null>(null)
+  const skipClick = useRef(false)
+  const dropRef = useRef<{ column: string; index: number } | null>(null)
   const today = dateKeyFromDate(new Date())
   const tomorrowDate = new Date()
   tomorrowDate.setDate(tomorrowDate.getDate() + 1)
@@ -407,70 +632,179 @@ export function ProgressBoard({
       })
     : shipColumns(orders, today)
 
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
+
+  const rememberDrop = (next: { column: string; index: number } | null) => {
+    dropRef.current = next
+    setDrop(next)
+  }
+
+  const startCardDrag = (event: ReactPointerEvent<HTMLButtonElement>, id: string) => {
+    if (event.button !== 0) return
+    if ((event.target as HTMLElement).closest('[data-board-detail]')) return
+    const pointerId = event.pointerId
+    const handle = event.currentTarget
+    const startX = event.clientX
+    const startY = event.clientY
+    let started = false
+    const place = (ev: PointerEvent) => {
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY)
+      const card = hit?.closest<HTMLElement>('[data-board-index]')
+      const col = hit?.closest<HTMLElement>('[data-board-col]')
+      const scroller = col?.querySelector<HTMLElement>('[data-board-scroll]')
+      if (scroller) {
+        const rect = scroller.getBoundingClientRect()
+        if (ev.clientY < rect.top + 28) scroller.scrollTop -= 14
+        else if (ev.clientY > rect.bottom - 28) scroller.scrollTop += 14
+      }
+      const board = document.querySelector<HTMLElement>('[data-board-x]')
+      if (board) {
+        const rect = board.getBoundingClientRect()
+        if (ev.clientX < rect.left + 36) board.scrollLeft -= 16
+        else if (ev.clientX > rect.right - 36) board.scrollLeft += 16
+      }
+      if (!col) {
+        rememberDrop(null)
+        return
+      }
+      const column = col.dataset.boardCol || ''
+      if (card && card.closest('[data-board-col]') === col) {
+        const rect = card.getBoundingClientRect()
+        const after = ev.clientY > rect.top + rect.height / 2
+        rememberDrop({ column, index: Number(card.dataset.boardIndex) + (after ? 1 : 0) })
+      } else {
+        rememberDrop({ column, index: col.querySelectorAll('[data-board-index]').length })
+      }
+    }
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX
+      const dy = ev.clientY - startY
+      if (!started) {
+        if (Math.hypot(dx, dy) < 6) return
+        started = true
+        try {
+          handle.setPointerCapture(pointerId)
+        } catch {
+          /* 포인터를 붙잡지 못해도 놓는 위치는 따라간다 */
+        }
+        setDraggingId(id)
+      }
+      ev.preventDefault()
+      place(ev)
+    }
+    const end = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      const target = dropRef.current
+      rememberDrop(null)
+      setDraggingId(null)
+      if (started) skipClick.current = true
+      if (!started || !target) return
+      if (mode === 'group') onMoveGroup(id, target.column, target.index)
+      else onMoveDate(id, target.column, target.index)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
+
   return (
-    <div className={styles.progressWrap}>
-      <div className={styles.boardStats}>
-        <div className={styles.boardStat}><span>전체 작업</span><strong>{orders.length}</strong></div>
-        <div className={`${styles.boardStat} ${styles.boardStatToday}`}><span>오늘 출고</span><strong>{todayCount}</strong></div>
-        <div className={styles.boardStat}><span>내일 출고</span><strong>{tomorrowCount}</strong></div>
-        <div className={styles.boardStat}><span>이후 출고</span><strong>{laterCount}</strong></div>
-      </div>
-      <div className={styles.boardModes} role="tablist" aria-label="진행판 보기">
-        <button type="button" className={mode === 'group' ? styles.boardModeOn : styles.boardMode} onClick={() => setMode('group')}>그룹별</button>
-        <button type="button" className={mode === 'date' ? styles.boardModeOn : styles.boardMode} onClick={() => setMode('date')}>출고일별</button>
-      </div>
-      <div className={styles.progressBoard}>
+    <div className={styles.boardScreen} role="dialog" aria-modal="true" aria-label="작업진행판">
+      <header className={styles.boardBar}>
+        <div className={styles.boardLead}>
+          <div className={styles.boardTitleLine}>
+            <h1 className={styles.boardTitle}>작업진행판</h1>
+            <span className={styles.boardSub}>태블릿 · 작업대 전광판 모드</span>
+          </div>
+          <div className={styles.boardStats}>
+            <div className={styles.boardStat}><span>전체</span><strong>{orders.length}</strong></div>
+            <div className={`${styles.boardStat} ${todayCount > 0 ? styles.boardStatToday : styles.boardStatQuiet}`}><span>오늘 출고</span><strong>{todayCount}</strong></div>
+            <div className={`${styles.boardStat} ${styles.boardStatTomorrow}`}><span>내일 출고</span><strong>{tomorrowCount}</strong></div>
+            <div className={styles.boardStat}><span>이후 출고</span><strong>{laterCount}</strong></div>
+          </div>
+        </div>
+        <div className={styles.boardTools}>
+          <div className={styles.boardModes} role="tablist" aria-label="진행판 보기">
+            <button type="button" role="tab" aria-selected={mode === 'group'} className={mode === 'group' ? styles.boardModeOn : styles.boardMode} onClick={() => setMode('group')}>그룹별</button>
+            <button type="button" role="tab" aria-selected={mode === 'date'} className={mode === 'date' ? styles.boardModeOn : styles.boardMode} onClick={() => setMode('date')}>출고일별</button>
+          </div>
+          <div className={styles.boardActions}>
+            <button type="button" className={styles.boardRefresh} onClick={onRefresh} disabled={refreshing}>
+              {refreshing ? '불러오는 중' : '새로고침'}
+            </button>
+            <button type="button" className={styles.boardClose} onClick={onClose}>닫기</button>
+          </div>
+        </div>
+      </header>
+      {moveError ? <p className={styles.boardMoveError} role="status">{moveError}</p> : null}
+      <div className={styles.progressBoard} data-board-x="">
         {columns.map(column => (
-          <section key={column.id} className={styles.progressColumn} data-tone={column.tone}>
-            <div className={styles.laneHead}>
-              <h2 className={styles.laneTitle}>{column.title}</h2>
+          <section
+            key={column.id}
+            className={`${styles.progressColumn} ${drop?.column === column.id ? styles.progressColumnDrop : ''}`}
+            data-theme={columnTheme(column.title, column.id, column.tone)}
+            data-board-col={column.id}
+          >
+            <header className={styles.boardColHead}>
+              <div className={styles.boardColTitle}>
+                <span className={styles.boardColBar} />
+                <h2>{column.title}</h2>
+              </div>
+              <span className={styles.boardColCount}>{column.items.length}</span>
+            </header>
+            <div className={styles.progressCards} data-board-scroll="">
+              {column.items.length === 0 ? <p className={styles.progressEmpty}>현재 비어 있는 목록입니다</p> : null}
+              {column.items.map((item, index) => {
+                const due = boardDue(item)
+                const open = openId === item.id
+                const before = drop?.column === column.id && drop.index === index
+                const summary = cardSummary(item)
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`${styles.progressCard} ${draggingId === item.id ? styles.progressCardDragging : ''} ${before ? styles.progressCardBefore : ''}`}
+                    data-board-index={index}
+                    aria-expanded={open}
+                    onPointerDown={event => startCardDrag(event, item.id)}
+                    onClick={() => {
+                      if (skipClick.current) {
+                        skipClick.current = false
+                        return
+                      }
+                      setOpenId(current => current === item.id ? null : item.id)
+                    }}
+                  >
+                    <span className={styles.progressTop}>
+                      <strong>{item.ordererName || '(주문자 없음)'}</strong>
+                      <span className={due.urgent ? styles.progressDueUrgent : styles.progressDue}>{due.text}</span>
+                    </span>
+                    <span className={styles.progressSummary}>{summary || '추가 메모 없음'}</span>
+                    <span className={styles.progressMarks}>
+                      {cardPills(item, due.urgent).map(pill => (
+                        <em key={pill.kind + pill.label} data-kind={pill.kind}>{pill.label}</em>
+                      ))}
+                    </span>
+                    {open ? (
+                      <BoardDetail item={item} />
+                    ) : null}
+                  </button>
+                )
+              })}
+              {drop?.column === column.id && drop.index === column.items.length ? <div className={styles.progressDropEnd} /> : null}
             </div>
-            <p className={styles.progressCount}>{column.items.length}건</p>
-            {column.items.length === 0 ? <p className={styles.progressEmpty}>비어 있음</p> : null}
-            {column.items.map(item => {
-              const due = dueLineOf(item)
-              const open = openId === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={styles.progressCard}
-                  aria-expanded={open}
-                  onClick={() => setOpenId(current => current === item.id ? null : item.id)}
-                >
-                  <span className={due.urgent ? styles.orderListDueUrgent : styles.progressDue}>{due.text}</span>
-                  <strong>{item.ordererName || '(주문자 없음)'}</strong>
-                  <span>{item.orderProduct}</span>
-                  <span className={styles.progressMarks}>
-                    {item.taxInvoice ? <em>세금</em> : null}
-                    {item.quick ? <em>퀵</em> : null}
-                    {item.parcel ? <em>택배</em> : null}
-                    {item.visitPickup ? <em>방문</em> : null}
-                  </span>
-                  {open ? (
-                    <pre className={styles.progressDetail} onClick={event => event.stopPropagation()}>
-                      {item.orderBlocks?.length
-                        ? formatOrderText({
-                            ordererName: item.ordererName,
-                            orderChannel: item.orderChannel,
-                            deliveryDate: item.deliveryDate,
-                            deliveryDateOther: item.deliveryDateOther,
-                            memo: item.memo,
-                            orderBlocks: item.orderBlocks,
-                            writtenAt: orderWrittenAt(item),
-                            dueDate: item.dueDate,
-                            asOf: new Date(),
-                            taxInvoice: item.taxInvoice,
-                            quick: item.quick,
-                            parcel: item.parcel,
-                            visitPickup: item.visitPickup,
-                          })
-                        : item.fullText || '저장된 내용이 없습니다.'}
-                    </pre>
-                  ) : <span className={styles.progressMore}>세부 내용 보기</span>}
-                </button>
-              )
-            })}
           </section>
         ))}
       </div>

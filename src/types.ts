@@ -115,4 +115,6 @@ export interface OrderListItem {
   listLane?: string
   /** 같은 목록 안에서의 순서. 작을수록 위 */
   listRank?: number
+  /** 출고일 칸 안에서의 순서. 작을수록 위 */
+  shipRank?: number
 }
