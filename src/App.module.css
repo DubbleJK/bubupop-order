@@ -63,6 +63,13 @@
   width: 100%;
 }
 
+.titleActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
 .titleRow .title {
   width: auto;
   margin: 0;
@@ -848,6 +855,68 @@
 
 .addItemBtn:hover {
   background: var(--accent-hover);
+}
+
+.tshirtSizes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.tshirtSizeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tshirtSizeCell,
+.tshirtSizeCellWarn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.tshirtSizeCellWarn {
+  border-color: #fdba74;
+  background: #fff7ed;
+}
+
+.tshirtSizeCell span,
+.tshirtSizeCellWarn span {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.tshirtSizeCell input,
+.tshirtSizeCellWarn input {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.tshirtSizeCell small,
+.tshirtSizeCellWarn small {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.tshirtSizeCellWarn em {
+  color: #c2410c;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .tshirtSizeMemo {
@@ -3318,6 +3387,7 @@
 .stockPage .pdfBtn:hover { filter: brightness(.94); }
 .stockPage .choiceOn { background: var(--accent); border-color: var(--accent); color: white; }
 .stockPage .stockInline > .input, .stockPage .stockInline > .select { flex: 1 1 155px; min-width: 0; width: auto; max-width: none; margin: 0; }
+.stockPage .stockInline > input[type='date'].input { flex: 1 1 168px; min-width: 168px; min-height: 44px; font-size: 16px; }
 .stockPage .stockEditor .input, .stockPage .stockEditor .select { width: 100%; max-width: none; min-height: 44px; margin: 0; box-sizing: border-box; font-size: 16px; }
 .stockPage .stockSettingsPanel { max-height: 90dvh; width: min(760px,100%); padding: 20px; box-sizing: border-box; }
 .stockPage .stockSettingsMenuBtn { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 12px; }

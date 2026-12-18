@@ -90,7 +90,6 @@ function positive(value: number | undefined): number | null {
 }
 
 function tshirtQuantity(item: TshirtItem): number | null {
-  if (item.sizeMemo?.trim()) return null
   const adult = Object.values(item.sizes ?? {}).reduce((sum, qty) => sum + (qty > 0 ? qty : 0), 0)
   const extra = (item.kidsSizes ?? []).reduce((sum, entry) => sum + (entry.quantity > 0 ? entry.quantity : 0), 0)
   const total = adult + extra

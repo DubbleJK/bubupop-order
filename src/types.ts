@@ -61,6 +61,8 @@ export interface TshirtItem {
   /** 상담 후 정리한 사이즈 */
   sizeMemo?: string
   memo?: string
+  /** 면/기능성 화이트·블랙은 저장할 때 매장 재고에서 뺀다. false면 업체 발주 건이다. */
+  deductStock?: boolean
 }
 
 export interface Measurements {
@@ -103,6 +105,8 @@ export interface OrderListItem {
   paid?: boolean
   /** 작업을 끝내 인쇄 목록에서 뺀 발주서. 가계부 기록은 남는다 */
   completed?: boolean
+  /** 완료를 누른 날. YYYY-MM-DD. 당일 복구에만 쓴다. */
+  completedOn?: string
   /** 세금계산서 발행 */
   taxInvoice?: boolean
   /** 퀵 배송 */

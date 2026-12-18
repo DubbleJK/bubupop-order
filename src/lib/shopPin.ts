@@ -84,6 +84,16 @@ export async function resumeShopByIp(): Promise<boolean> {
   return true
 }
 
+const KIOSK_HOLD_MS = 30 * 24 * 60 * 60 * 1000
+
+/** 키오스크만 호출한다. 함수가 없으면 매장 로그인 10시간을 그대로 둔다. */
+export async function holdKioskSession(): Promise<void> {
+  if (!supabase || !isShopSessionOpen()) return
+  const { error } = await supabase.rpc('keep_kiosk_session')
+  if (error) return
+  rememberShopSession(Date.now() + KIOSK_HOLD_MS)
+}
+
 function failureMessage(error: { code?: string; message?: string } | null, fallback: string): string {
   const text = `${error?.code ?? ''} ${error?.message ?? ''}`
   if (text.includes('PGRST202') || text.includes('does not exist') || text.includes('schema cache')) {

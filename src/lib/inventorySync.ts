@@ -1134,6 +1134,27 @@ export async function placeInventoryOrder(input: {
   return rpcResult(data, error)
 }
 
+export async function setInventoryExpectedAt(orderId: string, expectedAt: string | null): Promise<ActionResult> {
+  if (!supabase) {
+    const local = readLocal()
+    const order = local.orders.find(row => row.id === orderId)
+    if (!order || (order.status !== 'ordered' && order.status !== 'partial')) {
+      return { result: 'error', message: '진행 중인 발주를 찾지 못했습니다.' }
+    }
+    local.orders = local.orders.map(row => (row.id === orderId ? { ...row, expectedAt } : row))
+    writeLocal(local)
+    return { result: 'ok', message: '' }
+  }
+  const { data, error } = await supabase.rpc('set_inventory_expected_at', {
+    p_order_id: orderId,
+    p_expected_at: expectedAt,
+  })
+  if (error && `${error.code ?? ''} ${error.message ?? ''}`.includes('set_inventory_expected_at')) {
+    return { result: 'error', message: '도착일 저장 함수가 아직 없습니다. supabase-tshirt-stock.sql 을 한 번 실행해 주세요.' }
+  }
+  return rpcResult(data, error)
+}
+
 export async function receiveInventoryOrder(orderId: string, qty: number, requestKey: string): Promise<ActionResult> {
   if (!supabase) {
     const local = readLocal()

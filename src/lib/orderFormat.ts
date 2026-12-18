@@ -261,22 +261,22 @@ function legacyTshirtSizeText(ti: TshirtItem): string {
   return parts.join(', ')
 }
 
-/** 새 메모가 있으면 그 글이고, 없으면 예전 사이즈 수량을 한 줄로 되돌린다. */
+/** 사이즈 수량과, 따로 적은 메모를 한 줄로 붙인다. */
 export function tshirtSizeNote(ti: TshirtItem): string {
-  return ti.sizeMemo?.trim() || legacyTshirtSizeText(ti)
+  const structured = legacyTshirtSizeText(ti)
+  const memo = ti.sizeMemo?.trim() || ''
+  if (structured && memo) return `${structured} · ${memo}`
+  return memo || structured
 }
 
 function tshirtLines(ti: TshirtItem): { lines: string[]; total: number } {
   const typeLabel = ti.shirtType === '그외' ? ti.shirtTypeOther?.trim() || '그외' : ti.shirtType?.trim() || '미입력'
   const colorLabel = ti.color === '그외' ? ti.colorOther?.trim() || '그외' : ti.color?.trim() || '미입력'
-  const wroteSize = !!ti.sizeMemo?.trim()
   const sizeText = tshirtSizeNote(ti)
   const lines = [`종류 ${typeLabel}`, `색상 ${colorLabel}`]
   lines.push(sizeText ? `사이즈 ${sizeText}` : '사이즈 미입력')
-  const total = wroteSize
-    ? 0
-    : Object.values(ti.sizes ?? {}).reduce((sum, qty) => sum + (qty > 0 ? qty : 0), 0) +
-      (ti.kidsSizes ?? []).reduce((sum, entry) => sum + (entry.quantity > 0 ? entry.quantity : 0), 0)
+  const total = Object.values(ti.sizes ?? {}).reduce((sum, qty) => sum + (qty > 0 ? qty : 0), 0) +
+    (ti.kidsSizes ?? []).reduce((sum, entry) => sum + (entry.quantity > 0 ? entry.quantity : 0), 0)
   return { lines, total }
 }
 
@@ -398,7 +398,7 @@ function rowsFromBlock(block: OrderBlock): SpecRow[] {
       {
         category: '티셔츠',
         lines,
-        quantity: block.tshirtItem.sizeMemo?.trim() ? '' : total > 0 ? String(total) : '미입력',
+        quantity: total > 0 ? String(total) : '미입력',
         memo: block.tshirtItem.memo?.trim() || '',
       },
     ]

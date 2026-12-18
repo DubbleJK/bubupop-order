@@ -30,6 +30,7 @@ import {
   newStockId,
   placeInventoryOrder,
   receiveInventoryOrder,
+  setInventoryExpectedAt,
   saveItemBundle,
   saveRequest,
   type ActionResult,
@@ -742,7 +743,11 @@ function OrderActions({
 }) {
   const remaining = order.qtyOrdered - order.qtyReceived
   const [qty, setQty] = useState(String(remaining))
+  const [expected, setExpected] = useState((order.expectedAt || '').slice(0, 10))
   const delayed = isDelayed(order, todayKey())
+  useEffect(() => {
+    setExpected((order.expectedAt || '').slice(0, 10))
+  }, [order.expectedAt])
   return (
     <div className={styles.stockOrderBox}>
       <p className={styles.stockMeta}>
@@ -751,6 +756,17 @@ function OrderActions({
         {delayed ? ' · 지연' : ''}
       </p>
       <div className={styles.stockInline}>
+        <input
+          className={styles.input}
+          type="date"
+          value={expected}
+          aria-label="도착일"
+          onChange={event => {
+            const next = event.target.value
+            setExpected(next)
+            void onRun(() => setInventoryExpectedAt(order.id, next || null))
+          }}
+        />
         <input className={styles.input} inputMode="decimal" value={qty} onChange={event => setQty(event.target.value)} aria-label="입고 수량" />
         <button
           type="button"

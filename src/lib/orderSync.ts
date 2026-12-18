@@ -57,6 +57,7 @@ function normalizeOrder(raw: OrderListItem, dateKey?: string): OrderListItem {
     dateKey: raw.dateKey || dateKey,
     paid: !!raw.paid,
     completed: raw.completed === true,
+    completedOn: typeof raw.completedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.completedOn) ? raw.completedOn : undefined,
     quoteAmount: normalizeAmount(raw.quoteAmount),
     designImages: raw.designImages ?? [],
     orderBlocks: raw.orderBlocks ?? [],
@@ -141,8 +142,7 @@ function daysAgoKey(days: number): string {
   return `${d.getFullYear()}-${m}-${day}`
 }
 
-/** 완료하지 않은 발주서. 최근 180일 */
-export async function fetchOpenOrders(): Promise<{ orders: OrderListItem[]; error: boolean }> {
+async function loadRecentOrders(): Promise<{ orders: OrderListItem[]; error: boolean }> {
   if (!supabase) return { orders: [], error: false }
   const { data, error, hideMoney } = await readOrderRows(table =>
     supabase!
@@ -160,7 +160,23 @@ export async function fetchOpenOrders(): Promise<{ orders: OrderListItem[]; erro
     console.warn('[orderSync] fetch open error', error)
     return { orders: [], error: true }
   }
-  return { orders: rowsToOrders(data, hideMoney, item => !item.completed), error: false }
+  return { orders: rowsToOrders(data, hideMoney), error: false }
+}
+
+/** 완료하지 않은 발주서. 최근 180일 */
+export async function fetchOpenOrders(): Promise<{ orders: OrderListItem[]; error: boolean }> {
+  const loaded = await loadRecentOrders()
+  return { orders: loaded.orders.filter(item => !item.completed), error: loaded.error }
+}
+
+/** 오늘 완료를 누른 발주서. 완료일이 없는 예전 건은 넣지 않는다. */
+export async function fetchTodayCompleted(): Promise<{ orders: OrderListItem[]; error: boolean }> {
+  const today = getDateKey()
+  const loaded = await loadRecentOrders()
+  return {
+    orders: loaded.orders.filter(item => item.completed && item.completedOn === today),
+    error: loaded.error,
+  }
 }
 
 function monthOrdersFromRows(data: unknown): OrderListItem[] {

@@ -1,12 +1,14 @@
 import { useState, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { supabase } from './lib/supabase'
-import { getDateKey, fetchOpenOrders, fetchOrderById, fetchOrdersForMonth, insertOrder, deleteOrder, updateOrder, saveOrderAmount, orderDateKey, mergeMonthOrders, pingOrders } from './lib/orderSync'
+import { getDateKey, fetchOpenOrders, fetchTodayCompleted, fetchOrderById, fetchOrdersForMonth, insertOrder, deleteOrder, updateOrder, saveOrderAmount, orderDateKey, mergeMonthOrders, pingOrders } from './lib/orderSync'
+import { deductTshirtBlocks } from './lib/tshirtStock'
+import { TshirtSizeFields } from './TshirtSizeFields'
 import { getLedgerSession, matchesSharedLedgerPassword } from './lib/ledgerPassword'
 import { changeShopPin, isShopSessionOpen, lockShopSession, matchesShopPin, newPinAccepted, resumeShopByIp, shopPinMessage } from './lib/shopPin'
 import { applyShopToken, readShopToken } from './lib/shopSession'
 import { clearOrderDraft, draftHasContent, readOrderDraft, writeOrderDraft, type OrderDraft } from './lib/orderDraft'
 import { deleteJobId, dropCheckJobs, readCheckQueue, saveJobId, upsertCheckJob, writeCheckQueue, type CheckJob } from './lib/checkQueue'
-import { ORDER_TYPE_LABELS, buildOrdersPrintHtml, compactBlock, dateFromKey, dateKeyFromDate, formatOrderText, orderIsExpense, resolveDelivery, scheduledDueDay, signedExpenseAmount, storedDueLabel, tshirtSizeNote } from './lib/orderFormat'
+import { ORDER_TYPE_LABELS, buildOrdersPrintHtml, compactBlock, dateFromKey, dateKeyFromDate, formatOrderText, orderIsExpense, resolveDelivery, scheduledDueDay, signedExpenseAmount, storedDueLabel } from './lib/orderFormat'
 import { LedgerView, currentMonthKey, shiftMonth } from './LedgerView'
 import { InventoryView, ShopNav } from './InventoryView'
 import { OrderQueues, ProgressBoard, arrangeShipOrders } from './OrderQueues'
@@ -144,6 +146,7 @@ function App() {
   const [boardOpen, setBoardOpen] = useState(false)
   const [boardRefreshing, setBoardRefreshing] = useState(false)
   const [boardMoveError, setBoardMoveError] = useState('')
+  const [doneToday, setDoneToday] = useState<OrderListItem[]>([])
 
   /** 완료하지 않은 발주서를 인쇄 목록으로 불러오고, 서버가 응답하는지도 확인 */
   useEffect(() => {
@@ -159,6 +162,9 @@ function App() {
       if (cancel) return
       setSyncState(error ? 'error' : 'on')
       if (!error) setOrderList(orders)
+    })
+    fetchTodayCompleted().then(({ orders, error }) => {
+      if (!cancel && !error) setDoneToday(orders)
     })
     const refreshInventory = () => {
       void loadInventory().then(snap => {
@@ -956,8 +962,8 @@ function App() {
     const ok = editingOrderId
       ? await updateOrder(newItem, { includeMoney: false })
       : await insertOrder(dateKey, newItem)
-    setSavingOrder(false)
     if (!ok) {
+      setSavingOrder(false)
       setFormError(
         moneySaved
           ? '주문 내용을 서버에 저장하지 못했습니다. 금액 표시만 반영되었을 수 있습니다. 다시 눌러 주세요.'
@@ -972,7 +978,9 @@ function App() {
       const exists = prev.some(order => order.id === newItem.id)
       return exists ? prev.map(order => (order.id === newItem.id ? newItem : order)) : [...prev, newItem]
     })
-    setSaveNotice('')
+    const stockNote = editingOrderId ? '' : await deductTshirtBlocks(prepared)
+    setSavingOrder(false)
+    setSaveNotice(stockNote)
     syncSavedOrder(newItem)
     setListAddMessage(editingOrderId ? '수정한 내용이 저장되었습니다.' : '목록에 추가되었습니다.')
     setTimeout(() => setListAddMessage(''), 2000)
@@ -1131,9 +1139,8 @@ function App() {
             ? {
                 ...first.tshirtItem,
                 designImages: [...(first.tshirtItem.designImages ?? [])],
-                sizes: undefined,
-                kidsSizes: undefined,
-                sizeMemo: tshirtSizeNote(first.tshirtItem),
+                sizes: { ...(first.tshirtItem.sizes ?? {}) },
+                kidsSizes: [...(first.tshirtItem.kidsSizes ?? [])],
               }
             : initialTshirt
         )
@@ -1158,7 +1165,7 @@ function App() {
 
   const completeOrder = useCallback((item: OrderListItem) => {
     if (!window.confirm('할일 목록에서 뺄까요? 가계부 기록은 그대로 남습니다.')) return
-    const next = { ...item, completed: true, dateKey: orderDateKey(item) }
+    const next = { ...item, completed: true, completedOn: getDateKey(), dateKey: orderDateKey(item) }
     void updateOrder(next, { includeMoney: false }).then(ok => {
       if (!ok) {
         setSaveNotice('서버에 저장하지 못했습니다. 완료 처리가 반영되지 않았습니다.')
@@ -1166,12 +1173,28 @@ function App() {
         return
       }
       setOrderList(prev => prev.filter(order => order.id !== item.id))
+      setDoneToday(prev => [next, ...prev.filter(order => order.id !== next.id)])
       syncCompletedOrder(next)
       setSelectedOrderIds(prev => prev.filter(id => id !== item.id))
       setLedgerOrders(prev => prev.map(order => (order.id === item.id ? next : order)))
       setSaveNotice('')
     })
   }, [syncCompletedOrder])
+
+  const restoreToday = useCallback((item: OrderListItem) => {
+    const next = { ...item, completed: false }
+    delete next.completedOn
+    void updateOrder(next, { includeMoney: false }).then(ok => {
+      if (!ok) {
+        setSaveNotice('완료를 대기로 되돌리지 못했습니다.')
+        setSyncState('error')
+        return
+      }
+      setDoneToday(prev => prev.filter(order => order.id !== item.id))
+      setOrderList(prev => (prev.some(order => order.id === next.id) ? prev : [next, ...prev]))
+      setSaveNotice('')
+    })
+  }, [])
 
   const toggleSelected = useCallback((id: string) => {
     setPrintNotice('')
@@ -1568,18 +1591,42 @@ function App() {
         {proofLayer}
         <div className={styles.titleRow}>
           <h1 className={styles.title}>발주서 발행기</h1>
-          <button
-            type="button"
-            className={styles.boardToggle}
-            onClick={() => {
-              setBoardOpen(true)
-              void reloadBoard()
-            }}
-          >
-            작업진행판
-          </button>
+          <div className={styles.titleActions}>
+            <button
+              type="button"
+              className={styles.ledgerMonthBtn}
+              onClick={() => {
+                const dirty = ordererName.trim() || orderChannel.trim() || orderType || orderBlocks.length > 0 || memo.trim() || taxInvoice || quick || parcel || visitPickup
+                if (dirty && !window.confirm('입력 중인 고객명, 채널, 추가체크, 품목을 지울까요? 이미 저장한 발주서는 그대로입니다.')) return
+                clearDraft()
+              }}
+            >
+              입력 초기화
+            </button>
+            <button
+              type="button"
+              className={styles.boardToggle}
+              onClick={() => {
+                setBoardOpen(true)
+                void reloadBoard()
+              }}
+            >
+              작업진행판
+            </button>
+          </div>
         </div>
         <ShopNav alert={tabAlert} current="orders" syncState={syncState} onOrders={goMain} onStock={openStockScreen} />
+        {doneToday.length > 0 ? (
+          <div className={styles.editBanner}>
+            <p>오늘 완료한 발주서 {doneToday.length}건. 잘못 누른 건만 대기로 되돌릴 수 있습니다.</p>
+            {doneToday.map(item => (
+              <p key={item.id}>
+                {item.ordererName || '(주문자 없음)'} · {item.orderProduct || '품목 없음'}
+                <button type="button" className={styles.ledgerMonthBtn} onClick={() => restoreToday(item)}>대기로 되돌리기</button>
+              </p>
+            ))}
+          </div>
+        ) : null}
         {draftOffer ? (
           <div className={styles.editBanner}>
             <p>작성 중이던 발주서가 있습니다. 고객 정보는 이 브라우저에만 12시간 보관됩니다.</p>
@@ -2392,15 +2439,7 @@ function App() {
           )}
         </div>
 
-        <label className={styles.tshirtSizeMemo}>
-          <span>사이즈</span>
-          <textarea
-            placeholder="상담 후 사이즈와 수량을 정리해서 적으세요."
-            value={tshirtItem.sizeMemo ?? ''}
-            onChange={e => setTshirtItem(prev => ({ ...prev, sizeMemo: e.target.value }))}
-            rows={5}
-          />
-        </label>
+        <TshirtSizeFields item={tshirtItem} onChange={setTshirtItem} />
 
         <label className={styles.tshirtMemoLabel}>
           <span>메모</span>
