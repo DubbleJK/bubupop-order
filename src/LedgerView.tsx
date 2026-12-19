@@ -232,6 +232,8 @@ export function LedgerView({
   onShiftMonth,
   onSave,
   onRemove,
+  doneToday,
+  onRestore,
 }: {
   monthKey: string
   orders: OrderListItem[]
@@ -242,6 +244,8 @@ export function LedgerView({
   onShiftMonth: (delta: number) => void
   onSave: (item: OrderListItem, patch: MoneyPatch) => void
   onRemove: (item: OrderListItem) => void
+  doneToday: OrderListItem[]
+  onRestore: (item: OrderListItem) => void
 }) {
   const quoted = orders.filter(item => typeof item.quoteAmount === 'number')
   const total = quoted.reduce((sum, item) => sum + (item.quoteAmount ?? 0), 0)
@@ -268,6 +272,17 @@ export function LedgerView({
       </div>
       <p className={styles.moneyNote}>견적과 입금만 모아 둔 장부입니다. 발주서 인쇄에는 금액이 나오지 않습니다.</p>
       {notice ? <p className={styles.syncBadgeOff}>{notice}</p> : null}
+      {doneToday.length > 0 ? (
+        <div className={styles.editBanner}>
+          <p>오늘 완료한 발주서 {doneToday.length}건. 잘못 누른 건만 복구할 수 있습니다.</p>
+          {doneToday.map(item => (
+            <p key={item.id}>
+              {item.ordererName || '(주문자 없음)'} · {item.orderProduct || '품목 없음'}
+              <button type="button" className={styles.ledgerMonthBtn} onClick={() => onRestore(item)}>복구</button>
+            </p>
+          ))}
+        </div>
+      ) : null}
       {!synced && !notice ? (
         <p className={styles.syncBadgeOff}>동기화가 꺼져 있어, 이 화면에 남아 있는 발주서만 집계됩니다.</p>
       ) : null}
@@ -331,6 +346,11 @@ export function LedgerView({
                   <pre className={styles.ledgerDetail}>{detail.details}</pre>
                   {detail.note ? <p className={styles.ledgerNote}>비고 {detail.note}</p> : null}
                   <OrderMoneyFields item={item} showNote={false} onSave={patch => onSave(item, patch)} />
+                  {doneToday.some(done => done.id === item.id) ? (
+                    <button type="button" className={styles.ledgerMonthBtn} onClick={() => onRestore(item)}>
+                      복구
+                    </button>
+                  ) : null}
                   <button type="button" className={styles.ledgerRemoveBtn} onClick={() => onRemove(item)}>
                     장부에서 빼기
                   </button>

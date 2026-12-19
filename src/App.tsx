@@ -1186,12 +1186,15 @@ function App() {
     delete next.completedOn
     void updateOrder(next, { includeMoney: false }).then(ok => {
       if (!ok) {
-        setSaveNotice('완료를 대기로 되돌리지 못했습니다.')
+        setLedgerNotice('완료를 대기로 복구하지 못했습니다.')
+        setSaveNotice('완료를 대기로 복구하지 못했습니다.')
         setSyncState('error')
         return
       }
       setDoneToday(prev => prev.filter(order => order.id !== item.id))
       setOrderList(prev => (prev.some(order => order.id === next.id) ? prev : [next, ...prev]))
+      setLedgerOrders(prev => prev.map(order => (order.id === next.id ? next : order)))
+      setLedgerNotice('')
       setSaveNotice('')
     })
   }, [])
@@ -1549,6 +1552,8 @@ function App() {
         onShiftMonth={delta => loadLedger(shiftMonth(ledgerMonth, delta))}
         onSave={saveOrderMoney}
         onRemove={removeLedgerOrder}
+        doneToday={doneToday}
+        onRestore={restoreToday}
       />
     )
   }
@@ -1616,17 +1621,6 @@ function App() {
           </div>
         </div>
         <ShopNav alert={tabAlert} current="orders" syncState={syncState} onOrders={goMain} onStock={openStockScreen} />
-        {doneToday.length > 0 ? (
-          <div className={styles.editBanner}>
-            <p>오늘 완료한 발주서 {doneToday.length}건. 잘못 누른 건만 대기로 되돌릴 수 있습니다.</p>
-            {doneToday.map(item => (
-              <p key={item.id}>
-                {item.ordererName || '(주문자 없음)'} · {item.orderProduct || '품목 없음'}
-                <button type="button" className={styles.ledgerMonthBtn} onClick={() => restoreToday(item)}>대기로 되돌리기</button>
-              </p>
-            ))}
-          </div>
-        ) : null}
         {draftOffer ? (
           <div className={styles.editBanner}>
             <p>작성 중이던 발주서가 있습니다. 고객 정보는 이 브라우저에만 12시간 보관됩니다.</p>
@@ -1796,6 +1790,9 @@ function App() {
                 setLedgerPwInput('')
                 setLedgerPwError('')
                 loadLedger(currentMonthKey())
+                fetchTodayCompleted().then(({ orders, error }) => {
+                  if (!error) setDoneToday(orders)
+                })
                 setScreen('ledger')
               })
             }}
