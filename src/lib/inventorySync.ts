@@ -562,6 +562,7 @@ async function loadInventoryNow(): Promise<InventorySnapshot> {
     return { ...sortSnapshot(local), missing: false, localOnly: true, error: false, authExpired: false }
   }
   const session = await shopSessionState()
+  if (session === 'unknown') return { ...emptyInventory(), error: true, localOnly: false }
   if (session !== 'ok') return { ...emptyInventory(), authExpired: true, localOnly: false }
   await refreshInventoryAlertsRemote()
   const [groups, items, links, rules, requests, suppliers, categories, orders, logs] = await Promise.all([
@@ -606,11 +607,12 @@ async function loadInventoryNow(): Promise<InventorySnapshot> {
   })
 }
 
-async function shopSessionState(): Promise<'ok' | 'expired' | 'missing'> {
+async function shopSessionState(): Promise<'ok' | 'expired' | 'missing' | 'unknown'> {
   if (!supabase) return 'ok'
   const { data, error } = await supabase.rpc('shop_session_ok')
   if (isMissing(error)) return 'missing'
-  if (error || data !== true) return 'expired'
+  if (error) return 'unknown'
+  if (data !== true) return 'expired'
   return 'ok'
 }
 
@@ -647,6 +649,7 @@ async function loadStockAlertNow(): Promise<StockAlert> {
   const empty = { urgent: 0, reserved: 0, pending: 0, missing: false, authExpired: false, error: false }
   if (!supabase) return empty
   const session = await shopSessionState()
+  if (session === 'unknown') return { ...empty, error: true }
   if (session === 'expired') return { ...empty, authExpired: true }
   if (session === 'missing') return { ...empty, authExpired: true }
   await refreshInventoryAlertsRemote()

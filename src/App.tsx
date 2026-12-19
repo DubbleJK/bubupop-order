@@ -4,7 +4,7 @@ import { getDateKey, fetchOpenOrders, fetchTodayCompleted, fetchOrderById, fetch
 import { deductTshirtBlocks } from './lib/tshirtStock'
 import { TshirtSizeFields } from './TshirtSizeFields'
 import { getLedgerSession, matchesSharedLedgerPassword } from './lib/ledgerPassword'
-import { changeShopPin, isShopSessionOpen, lockShopSession, matchesShopPin, newPinAccepted, resumeShopByIp, shopPinMessage } from './lib/shopPin'
+import { changeShopPin, isShopSessionOpen, lockShopSession, matchesShopPin, newPinAccepted, resumeShopByIp, shopPinMessage, touchShopSession } from './lib/shopPin'
 import { applyShopToken, readShopToken } from './lib/shopSession'
 import { clearOrderDraft, draftHasContent, readOrderDraft, writeOrderDraft, type OrderDraft } from './lib/orderDraft'
 import { deleteJobId, dropCheckJobs, readCheckQueue, saveJobId, upsertCheckJob, writeCheckQueue, type CheckJob } from './lib/checkQueue'
@@ -226,25 +226,46 @@ function App() {
     }
   }, [shopOpen])
 
-  const reloadBoard = useCallback(async () => {
-    setBoardRefreshing(true)
-    setBoardMoveError('')
+  const boardBusy = useRef(false)
+  const reloadBoard = useCallback(async (silent = false) => {
+    if (silent && boardBusy.current) return
+    if (!silent) {
+      setBoardRefreshing(true)
+      setBoardMoveError('')
+    }
     try {
       const [lists, result] = await Promise.all([loadOrderLists(), fetchOpenOrders()])
+      if (silent && boardBusy.current) return
       setOrderLists(withBuiltinLists(lists))
       if (result.error) {
         setSyncState('error')
-        setBoardMoveError('다시 불러오지 못했습니다.')
+        if (!silent) setBoardMoveError('다시 불러오지 못했습니다.')
         return
       }
       setSyncState('on')
       setOrderList(result.orders)
     } catch {
-      setBoardMoveError('다시 불러오지 못했습니다.')
+      if (!silent) setBoardMoveError('다시 불러오지 못했습니다.')
     } finally {
-      setBoardRefreshing(false)
+      if (!silent) setBoardRefreshing(false)
     }
   }, [])
+
+  useEffect(() => {
+    if (!boardOpen) return
+    const timer = window.setInterval(() => {
+      if (document.querySelector('[data-board-dragging]')) return
+      void reloadBoard(true)
+    }, 8000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void reloadBoard(true)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [boardOpen, reloadBoard])
 
   const moveBoardGroup = useCallback((id: string, lane: string, index: number) => {
     const prev = orderListRef.current
@@ -252,11 +273,13 @@ function App() {
     if (!next) return
     setBoardMoveError('')
     setOrderList(next)
+    boardBusy.current = true
     const changed = next.filter(item => {
       const before = prev.find(order => order.id === item.id)
       return !!before && (before.listLane !== item.listLane || before.listRank !== item.listRank)
     })
     void Promise.all(changed.map(item => updateOrder(item, { includeMoney: false }))).then(results => {
+      boardBusy.current = false
       if (results.some(ok => !ok)) {
         setOrderList(prev)
         setBoardMoveError('목록 이동을 저장하지 못했습니다.')
@@ -275,6 +298,7 @@ function App() {
     if (!next) return
     setBoardMoveError('')
     setOrderList(next)
+    boardBusy.current = true
     const moved = next.find(order => order.id === id)
     if (editingOrderId === id && moved?.dueDate) {
       setDueDateInput(moved.dueDate)
@@ -286,6 +310,7 @@ function App() {
       return !!before && (before.shipRank !== item.shipRank || before.dueDate !== item.dueDate)
     })
     void Promise.all(changed.map(item => updateOrder(item, { includeMoney: false }))).then(results => {
+      boardBusy.current = false
       if (results.some(ok => !ok)) {
         setOrderList(prev)
         setBoardMoveError('순서를 저장하지 못했습니다.')
@@ -746,8 +771,13 @@ function App() {
   ])
 
   useEffect(() => {
-    if (!isShopSessionOpen()) void lockShopSession()
-  }, [])
+    if (!shopOpen) return
+    void touchShopSession()
+    const timer = window.setInterval(() => {
+      void touchShopSession()
+    }, 20 * 60 * 1000)
+    return () => window.clearInterval(timer)
+  }, [shopOpen])
 
   useEffect(() => {
     if (!shopOpen) return
@@ -1577,16 +1607,24 @@ function App() {
 
   if (screen === 'main' && boardOpen) {
     return (
-      <ProgressBoard
-        orders={orderList}
-        lists={orderLists}
-        refreshing={boardRefreshing}
-        moveError={boardMoveError}
-        onRefresh={() => { void reloadBoard() }}
-        onClose={() => setBoardOpen(false)}
-        onMoveGroup={moveBoardGroup}
-        onMoveDate={moveBoardDate}
-      />
+      <>
+        {proofLayer}
+        <ProgressBoard
+          orders={orderList}
+          lists={orderLists}
+          refreshing={boardRefreshing}
+          moveError={boardMoveError}
+          onRefresh={() => { void reloadBoard() }}
+          onClose={() => setBoardOpen(false)}
+          onMoveGroup={moveBoardGroup}
+          onMoveDate={moveBoardDate}
+          onProof={setProofItem}
+          onEdit={item => {
+            setBoardOpen(false)
+            startEditOrder(item)
+          }}
+        />
+      </>
     )
   }
 

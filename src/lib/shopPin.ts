@@ -86,6 +86,16 @@ export async function resumeShopByIp(): Promise<boolean> {
 
 const KIOSK_HOLD_MS = 30 * 24 * 60 * 60 * 1000
 
+/** 열려 있는 동안 서버 로그인 만료를 10시간 뒤로 다시 잡는다. 함수가 없으면 그대로 둔다. */
+export async function touchShopSession(): Promise<void> {
+  if (!supabase || !isShopSessionOpen()) return
+  const { error } = await supabase.rpc('touch_shop_session')
+  if (error) return
+  const until = readSessionUntil()
+  const floor = Date.now() + 8 * 60 * 60 * 1000
+  if (until < floor) rememberShopSession()
+}
+
 /** 키오스크만 호출한다. 함수가 없으면 매장 로그인 10시간을 그대로 둔다. */
 export async function holdKioskSession(): Promise<void> {
   if (!supabase || !isShopSessionOpen()) return

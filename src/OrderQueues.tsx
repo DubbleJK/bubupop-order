@@ -86,7 +86,15 @@ function cardPills(item: OrderListItem, urgent: boolean): { kind: string; label:
   return pills
 }
 
-function BoardDetail({ item }: { item: OrderListItem }) {
+function BoardDetail({
+  item,
+  onProof,
+  onEdit,
+}: {
+  item: OrderListItem
+  onProof: (item: OrderListItem) => void
+  onEdit: (item: OrderListItem) => void
+}) {
   const detail = boardItemLines({
     ordererName: item.ordererName,
     orderChannel: item.orderChannel,
@@ -137,6 +145,32 @@ function BoardDetail({ item }: { item: OrderListItem }) {
           ) : null}
         </div>
       ))}
+      <div className={styles.progressDetailActions}>
+        {item.orderBlocks?.length ? (
+          <button
+            type="button"
+            className={styles.orderListEditBtn}
+            onPointerDown={event => event.stopPropagation()}
+            onClick={event => {
+              event.stopPropagation()
+              onEdit(item)
+            }}
+          >
+            수정
+          </button>
+        ) : <span />}
+        <button
+          type="button"
+          className={styles.orderListProofBtn}
+          onPointerDown={event => event.stopPropagation()}
+          onClick={event => {
+            event.stopPropagation()
+            onProof(item)
+          }}
+        >
+          시안
+        </button>
+      </div>
     </div>
   )
 }
@@ -589,6 +623,8 @@ export function ProgressBoard({
   onClose,
   onMoveGroup,
   onMoveDate,
+  onProof,
+  onEdit,
 }: {
   orders: OrderListItem[]
   lists: OrderListDef[]
@@ -598,6 +634,8 @@ export function ProgressBoard({
   onClose: () => void
   onMoveGroup: (id: string, lane: string, index: number) => void
   onMoveDate: (id: string, columnId: string, index: number) => void
+  onProof: (item: OrderListItem) => void
+  onEdit: (item: OrderListItem) => void
 }) {
   const [mode, setMode] = useState<'group' | 'date'>('group')
   const [openId, setOpenId] = useState<string | null>(null)
@@ -748,7 +786,7 @@ export function ProgressBoard({
   }
 
   return (
-    <div className={styles.boardScreen} role="dialog" aria-modal="true" aria-label="작업진행판">
+    <div className={styles.boardScreen} role="dialog" aria-modal="true" aria-label="작업진행판" data-board-dragging={draggingId ? '1' : undefined}>
       <header className={styles.boardBar}>
         <div className={styles.boardLead}>
           <div className={styles.boardTitleLine}>
@@ -827,7 +865,7 @@ export function ProgressBoard({
                       ))}
                     </span>
                     {open ? (
-                      <BoardDetail item={item} />
+                      <BoardDetail item={item} onProof={onProof} onEdit={onEdit} />
                     ) : null}
                   </button>
                 )

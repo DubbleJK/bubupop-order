@@ -3,7 +3,7 @@ import { boardItemLines, dateFromKey, dateKeyFromDate, scheduledDueDay, type Boa
 import { groupByLane, laneIdsFor, laneKey, listTone, moveOrder, withBuiltinLists, type OrderListDef } from './lib/orderLanes'
 import { loadOrderLists } from './lib/orderLists'
 import { fetchOpenOrders, updateOrder } from './lib/orderSync'
-import { holdKioskSession, isShopSessionOpen, matchesShopPin, resumeShopByIp, shopPinMessage } from './lib/shopPin'
+import { holdKioskSession, isShopSessionOpen, matchesShopPin, resumeShopByIp, shopPinMessage, touchShopSession } from './lib/shopPin'
 import {
   ADULT_SIZES,
   STOCK_FILTERS,
@@ -23,6 +23,26 @@ interface LaneInfo {
   id: string
   name: string
   tone: string
+}
+
+function placeVisible(
+  orders: OrderListItem[],
+  laneId: string,
+  visible: OrderListItem[],
+  fromIndex: number,
+  toIndex: number,
+): OrderListItem[] | null {
+  if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return null
+  const nextVisible = visible.slice()
+  const [moved] = nextVisible.splice(fromIndex, 1)
+  if (!moved) return null
+  nextVisible.splice(Math.min(toIndex, nextVisible.length), 0, moved)
+  const laneItems = groupByLane(orders, [laneId])[laneId] ?? []
+  const visibleIds = new Set(visible.map(item => item.id))
+  const queue = [...nextVisible]
+  const rebuilt = laneItems.map(item => (visibleIds.has(item.id) ? queue.shift() ?? item : item))
+  const ranked = new Map(rebuilt.map((item, rank) => [item.id, { ...item, listLane: laneId, listRank: rank }]))
+  return orders.map(item => ranked.get(item.id) ?? item)
 }
 
 function laneCatalog(lists: OrderListDef[], items: OrderListItem[]): LaneInfo[] {
@@ -124,7 +144,7 @@ function OrderDialog({
   const images = proofImages(item)
   const current = laneKey(item)
   return (
-    <div className="kioskModalBack" onClick={onClose}>
+    <div className="kioskModalBack">
       <div className="kioskModal" role="dialog" aria-modal="true" aria-label="주문 상세" onClick={event => event.stopPropagation()}>
         <div className="kioskModalBody">
           <h2>{item.ordererName || '(주문자 없음)'}</h2>
@@ -177,6 +197,10 @@ export function KioskApp() {
   const [lists, setLists] = useState<OrderListDef[]>([])
   const [boardNote, setBoardNote] = useState('')
   const [moving, setMoving] = useState(false)
+  const [dragId, setDragId] = useState('')
+  const [dragOver, setDragOver] = useState<{ lane: string; index: number } | null>(null)
+  const dragRef = useRef<{ lane: string; items: OrderListItem[]; from: number } | null>(null)
+  const dragOverRef = useRef<{ lane: string; index: number } | null>(null)
   const [rows, setRows] = useState<TshirtStockRow[]>([])
   const [stockNote, setStockNote] = useState('')
   const [filter, setFilter] = useState<{ kind: TshirtKind; color: TshirtColor }>(STOCK_FILTERS[0])
@@ -226,8 +250,10 @@ export function KioskApp() {
     if (!open) return
     const timer = window.setInterval(() => {
       void holdKioskSession()
+      void touchShopSession()
     }, 60 * 60 * 1000)
     void holdKioskSession()
+    void touchShopSession()
     return () => window.clearInterval(timer)
   }, [open])
 
@@ -266,20 +292,6 @@ export function KioskApp() {
       cancel = true
     }
   }, [open, tab])
-
-  useEffect(() => {
-    if (!picked) return
-    let timer = window.setTimeout(() => setPicked(null), 60000)
-    const poke = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => setPicked(null), 60000)
-    }
-    window.addEventListener('pointerdown', poke)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pointerdown', poke)
-    }
-  }, [picked])
 
   useEffect(() => {
     if (!open || tab !== 'stock') return
@@ -351,6 +363,65 @@ export function KioskApp() {
       setBoardNote('그룹 이동을 저장하지 못했습니다.')
     }
   }
+
+  const saveLaneRanks = async (prev: OrderListItem[], next: OrderListItem[]) => {
+    loadGen.current += 1
+    setMoving(true)
+    setBoardNote('')
+    setOrders(next)
+    const changed = next.filter(item => {
+      const before = prev.find(order => order.id === item.id)
+      return !!before && (before.listLane !== item.listLane || before.listRank !== item.listRank)
+    })
+    const results = await Promise.all(changed.map(item => updateOrder(item, { includeMoney: false })))
+    setMoving(false)
+    if (results.some(ok => !ok)) {
+      setOrders(prev)
+      setBoardNote('순서를 저장하지 못했습니다.')
+    }
+  }
+
+  const startKioskDrag = (event: React.PointerEvent<HTMLButtonElement>, lane: string, items: OrderListItem[], from: number) => {
+    if (moving) return
+    event.preventDefault()
+    event.stopPropagation()
+    dragRef.current = { lane, items, from }
+    dragOverRef.current = { lane, index: from }
+    setDragId(items[from]?.id || '')
+    setDragOver({ lane, index: from })
+    const move = (ev: PointerEvent) => {
+      const cards = [...document.querySelectorAll<HTMLElement>(`[data-kiosk-lane="${lane}"] [data-kiosk-card]`)]
+      let index = Math.max(0, cards.length - 1)
+      for (let i = 0; i < cards.length; i += 1) {
+        const rect = cards[i].getBoundingClientRect()
+        if (ev.clientY < rect.top + rect.height / 2) {
+          index = i
+          break
+        }
+      }
+      dragOverRef.current = { lane, index }
+      setDragOver({ lane, index })
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      const drag = dragRef.current
+      const over = dragOverRef.current
+      dragRef.current = null
+      dragOverRef.current = null
+      setDragId('')
+      setDragOver(null)
+      if (!drag || !over || over.index === drag.from) return
+      const prev = orders
+      const next = placeVisible(prev, drag.lane, drag.items, drag.from, over.index)
+      if (!next) return
+      void saveLaneRanks(prev, next)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
   const shown = rows.filter(row => row.kind === filter.kind && row.color === filter.color)
 
   const enter = async () => {
@@ -421,7 +492,7 @@ export function KioskApp() {
         {tab === 'board' ? (
           <>
             <div className="kioskStats">
-              <button type="button" className={`kioskStat ${lens === 'today' ? 'kioskStatToday' : ''}`} onClick={() => setLens('today')}>
+              <button type="button" className={`kioskStat ${todayCount > 0 ? 'kioskStatHot' : ''} ${lens === 'today' ? 'kioskStatToday' : ''}`} onClick={() => setLens('today')}>
                 <span>오늘 출고</span><strong>{todayCount}</strong>
               </button>
               <button type="button" className={`kioskStat ${lens === 'tomorrow' ? 'kioskStatTomorrow' : ''}`} onClick={() => setLens('tomorrow')}>
@@ -440,8 +511,8 @@ export function KioskApp() {
                   <h2>{section.name}</h2>
                   <em>{section.items.length}</em>
                 </header>
-                <div className="kioskLaneGrid">
-                  {section.items.map(item => {
+                <div className="kioskLaneGrid" data-kiosk-lane={section.id}>
+                  {section.items.map((item, index) => {
                     const key = shipKey(item)
                     const isToday = key !== '' && key <= today
                     const when = !key ? '날짜 없음' : isToday ? '오늘' : key === tomorrow ? '내일' : `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`
@@ -454,24 +525,35 @@ export function KioskApp() {
                     const showDate = whenTone !== 'today'
                     const showSide = showDate || methods.length > 0 || images.length > 0
                     return (
-                      <button key={item.id} type="button" className="kioskCard" data-today={isToday ? '1' : undefined} onClick={() => setPicked(item)}>
-                        <span className="kioskCardMain">
-                          <strong>{item.ordererName || '(주문자 없음)'}</strong>
-                          <span className="kioskCardSum">{summary}</span>
-                          {memoLine ? <span className="kioskCardMemo">{memoLine}</span> : null}
-                        </span>
-                        {showSide ? (
-                          <span className="kioskCardSide">
-                            {showDate || methods.length > 0 ? (
-                              <span className="kioskPills">
-                                {showDate ? <em data-tone={whenTone}>{when}</em> : null}
-                                {methods.map(mark => <em key={mark.label} data-tone={mark.tone}>{mark.label}</em>)}
-                              </span>
-                            ) : null}
-                            {images.length > 0 ? <ProofThumb src={images[0]} /> : null}
+                      <div key={item.id} className="kioskCard" data-today={isToday ? '1' : undefined} data-kiosk-card="" data-dragging={dragId === item.id ? '1' : undefined} data-over={dragOver?.lane === section.id && dragOver.index === index ? '1' : undefined}>
+                        <button type="button" className="kioskCardBody" onClick={() => setPicked(item)}>
+                          <span className="kioskCardMain">
+                            <strong>
+                              {isToday ? <em className="kioskTodayMark">오늘</em> : null}
+                              {item.ordererName || '(주문자 없음)'}
+                            </strong>
+                            <span className="kioskCardSum">{summary}</span>
+                            {memoLine ? <span className="kioskCardMemo">{memoLine}</span> : null}
                           </span>
-                        ) : null}
-                      </button>
+                          {showSide ? (
+                            <span className="kioskCardSide">
+                              {showDate || methods.length > 0 ? (
+                                <span className="kioskPills">
+                                  {showDate ? <em data-tone={whenTone}>{when}</em> : null}
+                                  {methods.map(mark => <em key={mark.label} data-tone={mark.tone}>{mark.label}</em>)}
+                                </span>
+                              ) : null}
+                              {images.length > 0 ? <ProofThumb src={images[0]} /> : null}
+                            </span>
+                          ) : null}
+                        </button>
+                        <button
+                          type="button"
+                          className="kioskHandle"
+                          aria-label={`${item.ordererName || '주문'} 순서 바꾸기`}
+                          onPointerDown={event => startKioskDrag(event, section.id, section.items, index)}
+                        />
+                      </div>
                     )
                   })}
                 </div>

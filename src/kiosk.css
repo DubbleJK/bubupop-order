@@ -87,9 +87,19 @@ html[data-kiosk] #root {
   color: #0f172a;
 }
 
-.kioskStatToday {
+.kioskStatHot {
   background: #fff1f2;
-  border-color: #fda4af;
+  border-color: #fecdd3;
+}
+
+.kioskStatHot strong {
+  color: #be123c;
+}
+
+.kioskStatToday {
+  background: #ffe4e6;
+  border-color: #e11d48;
+  box-shadow: 0 0 0 2px #fecdd3;
 }
 
 .kioskStatToday strong {
@@ -160,10 +170,10 @@ html[data-kiosk] #root {
 .kioskCard {
   display: flex;
   align-items: stretch;
-  gap: 12px;
+  gap: 4px;
   width: 100%;
   margin: 0;
-  padding: 16px 16px 16px 14px;
+  padding: 8px 4px 8px 8px;
   border: 0;
   border-radius: 16px;
   background: #fff;
@@ -173,7 +183,56 @@ html[data-kiosk] #root {
 }
 
 .kioskCard[data-today='1'] {
-  border-left: 4px solid #fb7185;
+  border-left: 8px solid #e11d48;
+  background: #fff1f2;
+}
+
+.kioskCard[data-dragging='1'] {
+  opacity: 0.55;
+}
+
+.kioskCard[data-over='1'] {
+  box-shadow: 0 0 0 2px #0f172a;
+}
+
+.kioskCardBody {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 8px 8px 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.kioskTodayMark {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e11d48;
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+  vertical-align: 2px;
+}
+
+.kioskHandle {
+  width: 36px;
+  flex: none;
+  border: 0;
+  border-radius: 10px;
+  background-color: transparent;
+  background-image: radial-gradient(#94a3b8 1.6px, transparent 1.7px);
+  background-size: 6px 7px;
+  background-position: center;
+  background-repeat: repeat;
+  cursor: grab;
+  touch-action: none;
 }
 
 .kioskLaneHead[data-tone='0'],
@@ -215,6 +274,10 @@ html[data-kiosk] #root {
   line-height: 1.25;
   color: #0f172a;
   word-break: keep-all;
+}
+
+.kioskCard[data-today='1'] .kioskCardMain strong {
+  color: #9f1239;
 }
 
 .kioskCardSum {

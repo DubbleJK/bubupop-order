@@ -90,3 +90,28 @@ $$;
 
 revoke all on function public.resume_shop_by_ip() from public;
 grant execute on function public.resume_shop_by_ip() to anon, authenticated;
+
+create or replace function public.touch_shop_session()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_headers text;
+  v_token text;
+begin
+  if not public.shop_session_ok() then
+    raise exception '로그인이 필요합니다.';
+  end if;
+  v_headers := current_setting('request.headers', true);
+  v_token := v_headers::json->>'x-shop-session';
+  update public.shop_sessions
+  set expires_at = now() + interval '10 hours'
+  where token_hash = encode(extensions.digest(v_token, 'sha256'), 'hex')
+    and expires_at > now();
+end;
+$$;
+
+revoke all on function public.touch_shop_session() from public;
+grant execute on function public.touch_shop_session() to anon, authenticated;
