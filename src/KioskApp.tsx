@@ -207,7 +207,11 @@ export function KioskApp() {
   const [busyId, setBusyId] = useState('')
   const [lens, setLens] = useState<BoardLens>('all')
   const [picked, setPicked] = useState<OrderListItem | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   const loadGen = useRef(0)
+  const stockGen = useRef(0)
+  const movingRef = useRef(false)
+  movingRef.current = moving
 
   useEffect(() => {
     document.documentElement.dataset.kiosk = '1'
@@ -257,39 +261,57 @@ export function KioskApp() {
     return () => window.clearInterval(timer)
   }, [open])
 
+  const loadBoard = (manual = false) => {
+    if (dragRef.current || movingRef.current) return
+    const gen = ++loadGen.current
+    if (manual) setRefreshing(true)
+    void Promise.all([loadOrderLists(), fetchOpenOrders()]).then(([loaded, result]) => {
+      if (gen !== loadGen.current) return
+      setLists(withBuiltinLists(loaded))
+      if (result.error) setBoardNote('주문을 다시 불러오지 못했습니다.')
+      else {
+        setBoardNote('')
+        setOrders(result.orders)
+      }
+    }).finally(() => {
+      if (manual) setRefreshing(false)
+    })
+  }
+
+  const loadStock = (manual = false) => {
+    if (busyId) return
+    const gen = ++stockGen.current
+    if (manual) setRefreshing(true)
+    void loadTshirtStock().then(result => {
+      if (gen !== stockGen.current) return
+      setRows(result.rows)
+      setStockNote(result.missing ? '티셔츠 재고 표를 아직 만들지 않았습니다.' : result.error ? '재고를 불러오지 못했습니다.' : '')
+    }).finally(() => {
+      if (manual) setRefreshing(false)
+    })
+  }
+
+  const refreshNow = () => {
+    if (refreshing) return
+    if (tab === 'board') loadBoard(true)
+    else loadStock(true)
+  }
+
   useEffect(() => {
     if (!open || tab !== 'board') return
-    let cancel = false
-    const load = () => {
-      const gen = ++loadGen.current
-      void Promise.all([loadOrderLists(), fetchOpenOrders()]).then(([loaded, result]) => {
-        if (cancel || gen !== loadGen.current) return
-        setLists(withBuiltinLists(loaded))
-        if (result.error) setBoardNote('주문을 다시 불러오지 못했습니다.')
-        else {
-          setBoardNote('')
-          setOrders(result.orders)
-        }
-      })
-    }
-    load()
-    const timer = window.setInterval(load, 45000)
+    loadBoard()
+    const timer = window.setInterval(() => loadBoard(), 45000)
     return () => {
-      cancel = true
+      loadGen.current += 1
       window.clearInterval(timer)
     }
   }, [open, tab])
 
   useEffect(() => {
     if (!open || tab !== 'stock') return
-    let cancel = false
-    void loadTshirtStock().then(result => {
-      if (cancel) return
-      setRows(result.rows)
-      setStockNote(result.missing ? '티셔츠 재고 표를 아직 만들지 않았습니다.' : result.error ? '재고를 불러오지 못했습니다.' : '')
-    })
+    loadStock()
     return () => {
-      cancel = true
+      stockGen.current += 1
     }
   }, [open, tab])
 
@@ -484,9 +506,19 @@ export function KioskApp() {
 
   return (
     <div className="kiosk">
-      <div className="kioskTabs" role="tablist">
-        <button type="button" className={tab === 'board' ? 'kioskTabOn' : 'kioskTab'} onClick={() => setTab('board')}>작업 현황판</button>
-        <button type="button" className={tab === 'stock' ? 'kioskTabOn' : 'kioskTab'} onClick={() => setTab('stock')}>티셔츠 재고</button>
+      <div className="kioskTop">
+        <div className="kioskTabs" role="tablist">
+          <button type="button" className={tab === 'board' ? 'kioskTabOn' : 'kioskTab'} onClick={() => setTab('board')}>작업 현황판</button>
+          <button type="button" className={tab === 'stock' ? 'kioskTabOn' : 'kioskTab'} onClick={() => setTab('stock')}>티셔츠 재고</button>
+        </div>
+        <button type="button" className="kioskRefresh" aria-label="새로고침" disabled={refreshing} onClick={refreshNow}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" className={refreshing ? 'kioskRefreshSpin' : undefined}>
+            <path d="M6.3 8.7A6.6 6.6 0 0 1 17.7 8.7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M16.5 9.3L18.7 10.4L18.8 7.9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M17.7 15.3A6.6 6.6 0 0 1 6.3 15.3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M7.5 14.7L5.3 13.6L5.2 16.1" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
       </div>
       <div className="kioskBody">
         {tab === 'board' ? (
