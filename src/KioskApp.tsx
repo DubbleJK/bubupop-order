@@ -552,7 +552,11 @@ export function KioskApp() {
                           className="kioskHandle"
                           aria-label={`${item.ordererName || '주문'} 순서 바꾸기`}
                           onPointerDown={event => startKioskDrag(event, section.id, section.items, index)}
-                        />
+                        >
+                          <svg viewBox="0 0 18 18" aria-hidden="true">
+                            <path d="M3 5h12M3 9h12M3 13h12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                          </svg>
+                        </button>
                       </div>
                     )
                   })}

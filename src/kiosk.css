@@ -222,17 +222,25 @@ html[data-kiosk] #root {
 }
 
 .kioskHandle {
-  width: 36px;
+  display: grid;
+  place-items: center;
+  width: 40px;
   flex: none;
   border: 0;
   border-radius: 10px;
-  background-color: transparent;
-  background-image: radial-gradient(#94a3b8 1.6px, transparent 1.7px);
-  background-size: 6px 7px;
-  background-position: center;
-  background-repeat: repeat;
+  background: transparent;
+  color: #64748b;
   cursor: grab;
   touch-action: none;
+}
+
+.kioskHandle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.kioskCard[data-today='1'] .kioskHandle {
+  color: #be123c;
 }
 
 .kioskLaneHead[data-tone='0'],
