@@ -910,8 +910,8 @@ html[data-kiosk] #root {
 .kioskNeedClose {
   display: block;
   width: 100%;
-  min-height: 52px;
-  margin: 12px 0 0;
+  min-height: 44px;
+  margin: 8px 0 0;
   border: 0;
   border-radius: 12px;
   background: #0f172a;
@@ -953,9 +953,19 @@ html[data-kiosk] #root {
   background: #fff;
 }
 
+.kioskNeedPanel {
+  width: min(512px, 92vw);
+  padding: 12px;
+}
+
 .kioskQtyPad h2,
 .kioskNeedPanel h2 {
   margin: 0 0 12px;
+}
+
+.kioskNeedPanel h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
 }
 
 .kioskQtyPad input {
@@ -981,12 +991,40 @@ html[data-kiosk] #root {
 .kioskNeedRow {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   padding: 10px 12px;
   border: 1px solid #fecdd3;
   border-radius: 10px;
   background: #fff1f2;
   color: #0f172a;
+}
+
+.kioskNeedLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kioskNeedInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.kioskNeedInfo strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.kioskNeedInfo small {
+  display: block;
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .kioskNeedRowWait {
@@ -1021,30 +1059,38 @@ html[data-kiosk] #root {
 
 .kioskNeedQty {
   display: grid;
-  grid-template-columns: 44px 1fr 44px;
-  gap: 6px;
+  grid-template-columns: 34px 44px 34px;
+  gap: 4px;
+  flex: none;
 }
 
 .kioskNeedQty button,
 .kioskNeedQty input {
-  min-height: 44px;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
   border: 1px solid #cbd5e1;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #fff;
   color: #0f172a;
-  font-size: 18px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 700;
   text-align: center;
 }
 
 .kioskNeedOrder,
 .kioskNeedReceive,
 .kioskNeedCancel {
-  min-height: 44px;
+  flex: none;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 10px;
-  font-size: 16px;
-  font-weight: 800;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .kioskNeedOrder {
@@ -1053,9 +1099,9 @@ html[data-kiosk] #root {
 }
 
 .kioskNeedActs {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
+  display: flex;
+  flex: none;
+  gap: 4px;
 }
 
 .kioskNeedReceive {
@@ -1064,10 +1110,8 @@ html[data-kiosk] #root {
 }
 
 .kioskNeedCancel {
-  padding: 0 12px;
   background: #e2e8f0;
   color: #334155;
-  font-size: 14px;
 }
 
 .kioskRetry {

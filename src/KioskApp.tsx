@@ -967,26 +967,46 @@ export function KioskApp() {
                       const waiting = row.orderedQty > 0
                       const orderKey = `${row.id}:order`
                       const receiveKey = `${row.id}:receive`
+                      const note = waiting && need > 0
+                        ? `현재 ${row.qty}장 · 발주중 ${row.orderedQty}벌 · 추가 ${need}벌`
+                        : waiting
+                          ? `현재 ${row.qty}장 · 발주중 ${row.orderedQty}벌`
+                          : `현재 ${row.qty}장 · 필요 ${need}벌`
                       return (
                         <div key={row.id} className={waiting && need === 0 ? 'kioskNeedRow kioskNeedRowWait' : 'kioskNeedRow'}>
-                          <div className="kioskNeedHead">
-                            <span>{stockLabel(row)} {row.size}</span>
-                            <strong>현재 {row.qty}장</strong>
+                          <div className="kioskNeedLine">
+                            <div className="kioskNeedInfo">
+                              <strong>{stockLabel(row)} {row.size}</strong>
+                              <small>{note}</small>
+                            </div>
+                            {need > 0 ? (
+                              <>
+                                <div className="kioskNeedQty">
+                                  <button type="button" disabled={!!busyId} onClick={() => bumpNeed(orderKey, -1)}>-</button>
+                                  <input inputMode="numeric" pattern="[0-9]*" value={needQty[orderKey] ?? ''} onChange={event => setNeedQty(prev => ({ ...prev, [orderKey]: event.target.value.replace(/[^\d]/g, '') }))} onFocus={event => event.target.select()} aria-label={`${stockLabel(row)} ${row.size} 발주 수량`} />
+                                  <button type="button" disabled={!!busyId} onClick={() => bumpNeed(orderKey, 1)}>+</button>
+                                </div>
+                                <button type="button" className="kioskNeedOrder" disabled={!!busyId} onClick={() => { void runNeed(row, 'order') }}>발주 완료</button>
+                              </>
+                            ) : (
+                              <>
+                                <div className="kioskNeedQty">
+                                  <button type="button" disabled={!!busyId} onClick={() => bumpNeed(receiveKey, -1)}>-</button>
+                                  <input inputMode="numeric" pattern="[0-9]*" value={needQty[receiveKey] ?? ''} onChange={event => setNeedQty(prev => ({ ...prev, [receiveKey]: event.target.value.replace(/[^\d]/g, '') }))} onFocus={event => event.target.select()} aria-label={`${stockLabel(row)} ${row.size} 수령 수량`} />
+                                  <button type="button" disabled={!!busyId} onClick={() => bumpNeed(receiveKey, 1)}>+</button>
+                                </div>
+                                <div className="kioskNeedActs">
+                                  <button type="button" className="kioskNeedReceive" disabled={!!busyId} onClick={() => { void runNeed(row, 'receive') }}>수령 완료</button>
+                                  <button type="button" className="kioskNeedCancel" disabled={!!busyId} onClick={() => { void runNeed(row, 'cancel') }}>취소</button>
+                                </div>
+                              </>
+                            )}
                           </div>
-                          {waiting ? <p className="kioskNeedMeta">발주중 {row.orderedQty}벌</p> : null}
-                          {need > 0 ? <p className="kioskNeedMeta">{waiting ? `발주 필요 추가 ${need}벌` : `발주 필요 ${need}벌`}</p> : null}
-                          {need > 0 ? (
-                            <>
-                              <div className="kioskNeedQty">
-                                <button type="button" disabled={!!busyId} onClick={() => bumpNeed(orderKey, -1)}>-</button>
-                                <input inputMode="numeric" pattern="[0-9]*" value={needQty[orderKey] ?? ''} onChange={event => setNeedQty(prev => ({ ...prev, [orderKey]: event.target.value.replace(/[^\d]/g, '') }))} onFocus={event => event.target.select()} aria-label={`${stockLabel(row)} ${row.size} 발주 수량`} />
-                                <button type="button" disabled={!!busyId} onClick={() => bumpNeed(orderKey, 1)}>+</button>
+                          {waiting && need > 0 ? (
+                            <div className="kioskNeedLine">
+                              <div className="kioskNeedInfo">
+                                <small>수령 수량</small>
                               </div>
-                              <button type="button" className="kioskNeedOrder" disabled={!!busyId} onClick={() => { void runNeed(row, 'order') }}>발주 완료</button>
-                            </>
-                          ) : null}
-                          {waiting ? (
-                            <>
                               <div className="kioskNeedQty">
                                 <button type="button" disabled={!!busyId} onClick={() => bumpNeed(receiveKey, -1)}>-</button>
                                 <input inputMode="numeric" pattern="[0-9]*" value={needQty[receiveKey] ?? ''} onChange={event => setNeedQty(prev => ({ ...prev, [receiveKey]: event.target.value.replace(/[^\d]/g, '') }))} onFocus={event => event.target.select()} aria-label={`${stockLabel(row)} ${row.size} 수령 수량`} />
@@ -994,9 +1014,9 @@ export function KioskApp() {
                               </div>
                               <div className="kioskNeedActs">
                                 <button type="button" className="kioskNeedReceive" disabled={!!busyId} onClick={() => { void runNeed(row, 'receive') }}>수령 완료</button>
-                                <button type="button" className="kioskNeedCancel" disabled={!!busyId} onClick={() => { void runNeed(row, 'cancel') }}>발주 취소</button>
+                                <button type="button" className="kioskNeedCancel" disabled={!!busyId} onClick={() => { void runNeed(row, 'cancel') }}>취소</button>
                               </div>
-                            </>
+                            </div>
                           ) : null}
                         </div>
                       )
