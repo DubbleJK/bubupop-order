@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import styles from './App.module.css'
 import {
-  ADULT_SIZES,
   KIDS_SIZES,
+  adultSizes,
   loadTshirtStock,
   shouldDeductStock,
   stockId,
@@ -54,7 +54,7 @@ export function TshirtSizeFields({
     <div className={styles.tshirtSizes}>
       <span className={styles.sizeLabel}>사이즈별 수량</span>
       <div className={styles.tshirtSizeGrid}>
-        {ADULT_SIZES.map(size => {
+        {adultSizes(pair?.kind || 'cotton').map(size => {
           const qty = item.sizes?.[size] ?? 0
           const held = pair ? rows.find(row => row.id === stockId(pair.kind, pair.color, size))?.qty : undefined
           const short = held != null && qty > held ? qty - held : 0
@@ -76,10 +76,14 @@ export function TshirtSizeFields({
         <div className={styles.tshirtSizeGrid}>
           {KIDS_SIZES.map(size => {
             const qty = item.kidsSizes?.find(entry => entry.size === size)?.quantity ?? 0
+            const held = pair ? rows.find(row => row.id === stockId(pair.kind, pair.color, size))?.qty : undefined
+            const short = held != null && qty > held ? qty - held : 0
             return (
-              <label key={size} className={styles.tshirtSizeCell}>
+              <label key={size} className={short > 0 ? styles.tshirtSizeCellWarn : styles.tshirtSizeCell}>
                 <span>{size}</span>
                 <input inputMode="numeric" value={qty || ''} onChange={event => setKid(size, event.target.value)} aria-label={`아동 ${size} 수량`} />
+                {held != null ? <small>보유 {held}장</small> : null}
+                {short > 0 ? <em>부족 {short}장 · 무지 발주 필요</em> : null}
               </label>
             )
           })}
@@ -92,7 +96,7 @@ export function TshirtSizeFields({
             checked={shouldDeductStock(item)}
             onChange={event => onChange({ ...item, deductStock: event.target.checked })}
           />
-          <span>저장 시 매장 재고에서 빼기. 업체 발주는 끄고, 이미 저장된 발주서를 수정할 때는 다시 빼지 않습니다.</span>
+          <span>저장 시 매장 재고에서 빼기. 면 XS~4XL, 기능성 SS~5L, 아동 110~150이 새 저장에서만 빠집니다. 수정 저장은 다시 빼지 않습니다.</span>
         </label>
       ) : null}
       <label className={styles.tshirtSizeMemo}>

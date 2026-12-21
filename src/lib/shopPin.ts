@@ -96,6 +96,15 @@ export async function touchShopSession(): Promise<void> {
   if (until < floor) rememberShopSession()
 }
 
+/** 이 기기에 로그인이 남아 있어도 서버가 거절하면 거짓이다. 연결이 끊기면 화면을 닫지 않는다. */
+export async function shopSessionLive(): Promise<boolean> {
+  if (!isShopSessionOpen()) return false
+  if (!supabase) return true
+  const { data, error } = await supabase.rpc('shop_session_ok')
+  if (error) return true
+  return data === true
+}
+
 /** 키오스크만 호출한다. 함수가 없으면 매장 로그인 10시간을 그대로 둔다. */
 export async function holdKioskSession(): Promise<void> {
   if (!supabase || !isShopSessionOpen()) return

@@ -565,19 +565,27 @@ html[data-kiosk] #root {
 
 .kioskFilters {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .kioskFilter,
 .kioskFilterOn {
-  min-height: 56px;
-  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 70px;
+  padding: 6px 2px;
+  border-radius: 12px;
   border: 1px solid #cbd5e1;
   background: #fff;
-  font-size: 16px;
+  color: #0f172a;
+  font-size: 14px;
   font-weight: 800;
+  line-height: 1.15;
 }
 
 .kioskFilterOn {
@@ -586,59 +594,201 @@ html[data-kiosk] #root {
   color: #fff;
 }
 
-.kioskSizes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+.kioskShirt {
+  width: 26px;
+  height: 26px;
+  fill: #fff;
+  stroke: #0f172a;
+  stroke-width: 1.4;
 }
 
-.kioskSize {
-  padding: 12px;
-  border: 1px solid #d5dde6;
-  border-radius: 12px;
+.kioskShirt[data-color='black'] {
+  fill: #0f172a;
+  stroke: #0f172a;
+}
+
+.kioskFilterOn .kioskShirt {
+  fill: #fff;
+  stroke: #fff;
+}
+
+.kioskFilterOn .kioskShirt[data-color='black'] {
+  fill: #0f172a;
+  stroke: #fff;
+}
+
+.kioskNeedBar {
+  width: 100%;
+  min-height: 36px;
+  margin-bottom: 6px;
+  border: 0;
+  border-radius: 10px;
+  background: #e11d48;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.kioskStockList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kioskStockRow {
+  display: grid;
+  grid-template-columns: 52px 64px minmax(0, 1fr) 64px;
+  gap: 6px;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
   background: #fff;
 }
 
-.kioskSize[data-low='warn'] {
+.kioskStockRow[data-low='warn'] {
   background: #fff7ed;
   border-color: #fdba74;
 }
 
-.kioskSize[data-low='out'] {
+.kioskStockRow[data-low='out'] {
   background: #fff1f2;
   border-color: #fda4af;
 }
 
-.kioskSize b {
-  display: block;
-  font-size: 18px;
+.kioskStockRow b {
+  font-size: 16px;
 }
 
-.kioskSize strong {
-  display: block;
-  margin: 4px 0 8px;
-  font-size: 36px;
-  line-height: 1;
-}
-
-.kioskQty {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.kioskQty button {
-  min-height: 52px;
+.kioskStockRow button {
+  min-height: 36px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #0f172a;
   color: #fff;
-  font-size: 22px;
+  font-size: 16px;
   font-weight: 800;
 }
 
-.kioskQty button:disabled {
+.kioskStockQty {
+  background: transparent !important;
+  color: #0f172a !important;
+  font-size: 20px !important;
+}
+
+.kioskStockQty[data-low='out'] {
+  color: #be123c !important;
+}
+
+.kioskStockQty[data-low='warn'] {
+  color: #c2410c !important;
+}
+
+.kioskStockRow button:disabled {
   opacity: 0.45;
+}
+
+.kioskLaneChips {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  overflow-x: auto;
+}
+
+.kioskLaneChip,
+.kioskLaneChipOn {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.kioskLaneChipOn {
+  background: #0f172a;
+  color: #fff;
+}
+
+.kioskModalActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 16px 16px;
+}
+
+.kioskModalActions .kioskClose,
+.kioskModalActions .kioskDone {
+  margin: 0;
+}
+
+.kioskDone {
+  min-height: 56px;
+  border: 0;
+  border-radius: 12px;
+  background: #be123c;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.kioskQtyPad,
+.kioskNeedPanel {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100% - 48px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.kioskQtyPad h2,
+.kioskNeedPanel h2 {
+  margin: 0 0 12px;
+}
+
+.kioskQtyPad input {
+  width: 100%;
+  min-height: 56px;
+  margin-bottom: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: 28px;
+  text-align: center;
+}
+
+.kioskQtyPad .kioskModalActions,
+.kioskNeedPanel .kioskClose {
+  margin: 12px 0 0;
+}
+
+.kioskNeedList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kioskNeedList button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid #fecdd3;
+  border-radius: 10px;
+  background: #fff1f2;
+  color: #0f172a;
+  text-align: left;
+}
+
+.kioskRetry {
+  margin-top: 8px;
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
 }
 
 .kioskGate {

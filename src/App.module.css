@@ -2720,12 +2720,13 @@
 
 .ledgerTotals {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 8px;
 }
 
-.ledgerTotals div {
+.ledgerTotals div,
+.ledgerTotals button {
   background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -2733,11 +2734,83 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.ledgerTotalOn {
+  outline: 2px solid #be123c;
+}
+
+.doneBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+}
+
+.doneBanner button,
+.donePanel button {
+  min-height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  font-weight: 700;
+}
+
+.doneBack {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.4);
+}
+
+.donePanel {
+  width: min(720px, 100%);
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.donePanelActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.donePanel table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.donePanel th,
+.donePanel td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-size: 14px;
 }
 
 .ledgerTotals span {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.ledgerTotalNote {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .ledgerDay {

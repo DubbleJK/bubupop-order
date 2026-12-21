@@ -2,13 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { boardItemLines, dateFromKey, dateKeyFromDate, scheduledDueDay, type BoardItemLine } from './lib/orderFormat'
 import { groupByLane, laneIdsFor, laneKey, listTone, moveOrder, withBuiltinLists, type OrderListDef } from './lib/orderLanes'
 import { loadOrderLists } from './lib/orderLists'
-import { fetchOpenOrders, updateOrder } from './lib/orderSync'
-import { holdKioskSession, isShopSessionOpen, matchesShopPin, resumeShopByIp, shopPinMessage, touchShopSession } from './lib/shopPin'
+import { fetchOpenOrders, getDateKey, updateOrder } from './lib/orderSync'
+import { holdKioskSession, isShopSessionOpen, lockShopSession, matchesShopPin, resumeShopByIp, shopPinMessage, shopSessionLive, touchShopSession } from './lib/shopPin'
 import {
-  ADULT_SIZES,
+  KIDS_SIZES,
   STOCK_FILTERS,
+  adultSizes,
   adjustTshirtStock,
   loadTshirtStock,
+  orderNeed,
+  setTshirtStock,
+  stockTone,
   type TshirtColor,
   type TshirtKind,
   type TshirtStockRow,
@@ -115,6 +119,18 @@ function methodMarks(item: OrderListItem): { label: string; tone: string }[] {
   return marks
 }
 
+function ShirtIcon({ color }: { color: TshirtColor }) {
+  return (
+    <svg className="kioskShirt" viewBox="0 0 24 24" aria-hidden="true" data-color={color}>
+      <path d="M8 5.5 4.5 7.2 3 11l3 1.2V19h12v-6.8L21 11l-1.5-3.8L16 5.5 14.2 7.4a3.2 3.2 0 0 1-4.4 0Z" />
+    </svg>
+  )
+}
+
+function stockLabel(row: TshirtStockRow): string {
+  return STOCK_FILTERS.find(item => item.kind === row.kind && item.color === row.color)?.short || row.kind
+}
+
 function methodOf(item: OrderListItem): string {
   const marks = methodMarks(item).map(mark => mark.label)
   if (marks.length) return marks.join(' · ')
@@ -129,6 +145,7 @@ function OrderDialog({
   moving,
   onMove,
   onClose,
+  onDone,
 }: {
   item: OrderListItem
   today: string
@@ -137,6 +154,7 @@ function OrderDialog({
   moving: boolean
   onMove: (laneId: string) => void
   onClose: () => void
+  onDone: () => void
 }) {
   const key = shipKey(item)
   const when = !key ? '날짜 없음' : key <= today ? '오늘' : key === tomorrow ? '내일' : `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`
@@ -181,7 +199,10 @@ function OrderDialog({
             ))}
           </div>
         </div>
-        <button type="button" className="kioskClose" onClick={onClose}>닫기</button>
+        <div className="kioskModalActions">
+          <button type="button" className="kioskClose" onClick={onClose}>닫기</button>
+          <button type="button" className="kioskDone" disabled={moving} onClick={onDone}>완료</button>
+        </div>
       </div>
     </div>
   )
@@ -206,7 +227,11 @@ export function KioskApp() {
   const [filter, setFilter] = useState<{ kind: TshirtKind; color: TshirtColor }>(STOCK_FILTERS[0])
   const [busyId, setBusyId] = useState('')
   const [lens, setLens] = useState<BoardLens>('all')
+  const [laneFilter, setLaneFilter] = useState('all')
   const [picked, setPicked] = useState<OrderListItem | null>(null)
+  const [qtyEdit, setQtyEdit] = useState<{ size: string; value: string } | null>(null)
+  const [needOpen, setNeedOpen] = useState(false)
+  const busyRef = useRef('')
   const [refreshing, setRefreshing] = useState(false)
   const loadGen = useRef(0)
   const stockGen = useRef(0)
@@ -279,7 +304,7 @@ export function KioskApp() {
   }
 
   const loadStock = (manual = false) => {
-    if (busyId) return
+    if (busyRef.current) return
     const gen = ++stockGen.current
     if (manual) setRefreshing(true)
     void loadTshirtStock().then(result => {
@@ -298,9 +323,28 @@ export function KioskApp() {
   }
 
   useEffect(() => {
+    if (!open) return
+    let cancel = false
+    const check = () => {
+      void shopSessionLive().then(live => {
+        if (cancel || live) return
+        void lockShopSession()
+        setOpen(false)
+        setPinError('로그인이 만료되었습니다. 다시 들어가 주세요.')
+      })
+    }
+    check()
+    const timer = window.setInterval(check, 60000)
+    return () => {
+      cancel = true
+      window.clearInterval(timer)
+    }
+  }, [open])
+
+  useEffect(() => {
     if (!open || tab !== 'board') return
     loadBoard()
-    const timer = window.setInterval(() => loadBoard(), 45000)
+    const timer = window.setInterval(() => loadBoard(), 8000)
     return () => {
       loadGen.current += 1
       window.clearInterval(timer)
@@ -308,12 +352,14 @@ export function KioskApp() {
   }, [open, tab])
 
   useEffect(() => {
-    if (!open || tab !== 'stock') return
+    if (!open) return
     loadStock()
+    const timer = window.setInterval(() => loadStock(), 8000)
     return () => {
       stockGen.current += 1
+      window.clearInterval(timer)
     }
-  }, [open, tab])
+  }, [open])
 
   useEffect(() => {
     if (!open || tab !== 'stock') return
@@ -361,7 +407,8 @@ export function KioskApp() {
     return lanes
       .map(lane => ({ ...lane, items: groups[lane.id] ?? [] }))
       .filter(section => section.items.length > 0)
-  }, [lanes, visible])
+      .filter(section => laneFilter === 'all' || section.id === laneFilter)
+  }, [lanes, visible, laneFilter])
 
   const moveGroup = async (laneId: string) => {
     if (!picked || moving) return
@@ -445,6 +492,9 @@ export function KioskApp() {
     window.addEventListener('pointercancel', up)
   }
   const shown = rows.filter(row => row.kind === filter.kind && row.color === filter.color)
+  const shortRows = rows
+    .filter(row => stockTone(row.qty, row.minQty))
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.color.localeCompare(b.color) || a.size.localeCompare(b.size, 'en', { numeric: true }))
 
   const enter = async () => {
     if (checking) return
@@ -461,11 +511,61 @@ export function KioskApp() {
     void holdKioskSession()
   }
 
+  const retrySession = async () => {
+    if (checking) return
+    setChecking(true)
+    setPinError('')
+    const ok = await resumeShopByIp()
+    setChecking(false)
+    if (!ok) {
+      setPinError(shopPinMessage() || '남아 있는 로그인이 없습니다. 비밀번호를 입력해 주세요.')
+      return
+    }
+    setOpen(true)
+    void holdKioskSession()
+  }
+
+  const finishPicked = async () => {
+    if (!picked || moving) return
+    if (!window.confirm('이 할 일을 완료할까요? 가계부 기록은 남습니다.')) return
+    const next = { ...picked, completed: true, completedOn: getDateKey(), completedAt: new Date().toISOString() }
+    setMoving(true)
+    const ok = await updateOrder(next, { includeMoney: false })
+    setMoving(false)
+    if (!ok) {
+      setBoardNote('완료를 저장하지 못했습니다.')
+      return
+    }
+    setOrders(prev => prev.filter(order => order.id !== next.id))
+    setPicked(null)
+    setBoardNote('')
+  }
+
+  const rememberQty = (size: string, qty: number, minQty: number, targetQty: number) => {
+    const id = `${filter.kind}_${filter.color}_${size}`
+    setRows(prev => {
+      const next = prev.filter(row => row.id !== id)
+      const current = prev.find(row => row.id === id)
+      next.push({
+        id,
+        kind: filter.kind,
+        color: filter.color,
+        size,
+        qty,
+        minQty: current?.minQty ?? minQty,
+        targetQty: current?.targetQty ?? targetQty,
+      })
+      return next
+    })
+  }
+
   const changeQty = async (size: string, delta: number) => {
     const id = `${filter.kind}_${filter.color}_${size}`
-    if (busyId) return
+    if (busyRef.current) return
+    busyRef.current = id
     setBusyId(id)
     const result = await adjustTshirtStock(filter.kind, filter.color, size, delta)
+    busyRef.current = ''
     setBusyId('')
     if (result.missing) {
       setStockNote('티셔츠 재고 표를 아직 만들지 않았습니다.')
@@ -476,19 +576,31 @@ export function KioskApp() {
       return
     }
     setStockNote('')
-    setRows(prev => {
-      const next = prev.filter(row => row.id !== id)
-      const current = prev.find(row => row.id === id)
-      next.push({
-        id,
-        kind: filter.kind,
-        color: filter.color,
-        size,
-        qty: result.qty ?? 0,
-        minQty: current?.minQty ?? 2,
-      })
-      return next
-    })
+    const current = rows.find(row => row.id === id)
+    rememberQty(size, result.qty, current?.minQty ?? 2, current?.targetQty ?? 10)
+  }
+
+  const commitQty = async () => {
+    if (!qtyEdit || busyRef.current) return
+    const qty = Math.max(0, Number(qtyEdit.value) || 0)
+    const id = `${filter.kind}_${filter.color}_${qtyEdit.size}`
+    busyRef.current = id
+    setBusyId(id)
+    const result = await setTshirtStock(filter.kind, filter.color, qtyEdit.size, qty)
+    busyRef.current = ''
+    setBusyId('')
+    if (result.missing) {
+      setStockNote('수량 직접 입력은 재고 표를 갱신한 뒤에 됩니다.')
+      return
+    }
+    if (result.error || result.qty == null) {
+      setStockNote(result.error || '재고를 바꾸지 못했습니다.')
+      return
+    }
+    setStockNote('')
+    const current = rows.find(row => row.id === id)
+    rememberQty(qtyEdit.size, result.qty, current?.minQty ?? 2, current?.targetQty ?? 10)
+    setQtyEdit(null)
   }
 
   if (!open) {
@@ -499,6 +611,7 @@ export function KioskApp() {
           <input type="password" value={pin} onChange={event => setPin(event.target.value)} autoFocus aria-label="비밀번호" />
           <button type="submit" disabled={checking}>{checking ? '확인 중' : '들어가기'}</button>
           {pinError ? <p className="kioskError">{pinError}</p> : null}
+          <button type="button" className="kioskRetry" disabled={checking} onClick={() => { void retrySession() }}>다시 연결</button>
         </form>
       </div>
     )
@@ -523,6 +636,14 @@ export function KioskApp() {
       <div className="kioskBody">
         {tab === 'board' ? (
           <>
+            <div className="kioskLaneChips" role="tablist" aria-label="목록별 보기">
+              <button type="button" className={laneFilter === 'all' ? 'kioskLaneChipOn' : 'kioskLaneChip'} onClick={() => setLaneFilter('all')}>전체</button>
+              {lanes.map(lane => (
+                <button key={lane.id} type="button" className={laneFilter === lane.id ? 'kioskLaneChipOn' : 'kioskLaneChip'} data-tone={lane.tone} onClick={() => setLaneFilter(lane.id)}>
+                  {lane.name}
+                </button>
+              ))}
+            </div>
             <div className="kioskStats">
               <button type="button" className={`kioskStat ${todayCount > 0 ? 'kioskStatHot' : ''} ${lens === 'today' ? 'kioskStatToday' : ''}`} onClick={() => setLens('today')}>
                 <span>오늘 출고</span><strong>{todayCount}</strong>
@@ -604,6 +725,7 @@ export function KioskApp() {
                 moving={moving}
                 onMove={laneId => { void moveGroup(laneId) }}
                 onClose={() => setPicked(null)}
+                onDone={() => { void finishPicked() }}
               />
             ) : null}
           </>
@@ -617,29 +739,70 @@ export function KioskApp() {
                   className={filter.kind === item.kind && filter.color === item.color ? 'kioskFilterOn' : 'kioskFilter'}
                   onClick={() => setFilter(item)}
                 >
-                  {item.label}
+                  <ShirtIcon color={item.color} />
+                  <span>{item.short}</span>
                 </button>
               ))}
             </div>
             {stockNote ? <p className="kioskNote">{stockNote}</p> : null}
-            <div className="kioskSizes">
-              {ADULT_SIZES.map(size => {
+            {rows.length > 0 && !rows.some(row => row.size === '4XL' || row.size === 'SS' || row.size === '110') ? (
+              <p className="kioskNote">새 사이즈 표가 아직 서버에 없습니다. 수량은 기존 사이즈만 보입니다.</p>
+            ) : null}
+            {shortRows.length > 0 ? (
+              <button type="button" className="kioskNeedBar" onClick={() => setNeedOpen(true)}>
+                발주 필요 {shortRows.length}건
+              </button>
+            ) : null}
+            <div className="kioskStockList">
+              {[...adultSizes(filter.kind), ...KIDS_SIZES].map(size => {
                 const row = shown.find(item => item.size === size)
-                const qty = row?.qty ?? 0
-                const minQty = row?.minQty ?? 2
-                const low = qty <= 0 ? 'out' : qty <= minQty ? 'warn' : ''
+                const qty = row?.qty
+                const tone = row ? stockTone(row.qty, row.minQty) : ''
                 return (
-                  <div key={size} className="kioskSize" data-low={low}>
+                  <div key={size} className="kioskStockRow" data-low={tone || undefined}>
                     <b>{size}</b>
-                    <strong>{qty}</strong>
-                    <div className="kioskQty">
-                      <button type="button" disabled={!!busyId} onClick={() => { void changeQty(size, -1) }}>-1</button>
-                      <button type="button" disabled={!!busyId} onClick={() => { void changeQty(size, 1) }}>+1</button>
-                    </div>
+                    <button type="button" disabled={!!busyId || !row} onClick={() => { void changeQty(size, -1) }}>-1</button>
+                    <button type="button" className="kioskStockQty" data-low={tone || undefined} disabled={!row} onClick={() => setQtyEdit({ size, value: String(qty ?? 0) })}>{row ? qty : '—'}</button>
+                    <button type="button" disabled={!!busyId || !row} onClick={() => { void changeQty(size, 1) }}>+1</button>
                   </div>
                 )
               })}
             </div>
+            {qtyEdit ? (
+              <div className="kioskModalBack">
+                <form className="kioskQtyPad" onSubmit={event => { event.preventDefault(); void commitQty() }}>
+                  <h2>{qtyEdit.size} 수량</h2>
+                  <input inputMode="numeric" value={qtyEdit.value} onChange={event => setQtyEdit({ ...qtyEdit, value: event.target.value.replace(/[^\d]/g, '') })} aria-label={`${qtyEdit.size} 수량`} autoFocus />
+                  <div className="kioskModalActions">
+                    <button type="button" className="kioskClose" onClick={() => setQtyEdit(null)}>취소</button>
+                    <button type="submit" className="kioskDone" disabled={!!busyId}>저장</button>
+                  </div>
+                </form>
+              </div>
+            ) : null}
+            {needOpen ? (
+              <div className="kioskModalBack">
+                <div className="kioskNeedPanel" role="dialog" aria-label="발주 필요">
+                  <h2>발주 필요 {shortRows.length}건</h2>
+                  <div className="kioskNeedList">
+                    {shortRows.map(row => (
+                      <button
+                        key={row.id}
+                        type="button"
+                        onClick={() => {
+                          setFilter({ kind: row.kind, color: row.color })
+                          setNeedOpen(false)
+                        }}
+                      >
+                        <span>{stockLabel(row)} {row.size}</span>
+                        <strong>현재 {row.qty}장 · {orderNeed(row)}벌 발주</strong>
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" className="kioskClose" onClick={() => setNeedOpen(false)}>닫기</button>
+                </div>
+              </div>
+            ) : null}
           </>
         )}
       </div>

@@ -26,6 +26,13 @@ function monthLabel(monthKey: string): string {
   return `${year}년 ${Number(month)}월`
 }
 
+function doneClock(item: OrderListItem): string {
+  if (!item.completedAt) return '오늘'
+  const date = new Date(item.completedAt)
+  if (Number.isNaN(date.getTime())) return '오늘'
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
 function dayLabel(dateKey: string): string {
   const [year, month, day] = dateKey.split('-').map(Number)
   const date = new Date(year, month - 1, day)
@@ -70,7 +77,7 @@ function downloadLedgerExcel(monthKey: string, orders: OrderListItem[]) {
       detail.details,
       detail.note,
       item.quoteAmount ?? '',
-      orderIsExpense(item) ? '지출' : item.paid ? '입금' : '미입금',
+      orderIsExpense(item) ? '지출' : item.paid === true ? '입금' : '미입금',
     ]
   })
   const rows = [header, ...body]
@@ -211,10 +218,10 @@ export function OrderMoneyFields({
         <label className={styles.moneyPaid}>
           <input
             type="checkbox"
-            checked={!!item.paid}
+            checked={item.paid === true}
             onChange={e => onSave({ paid: e.target.checked })}
           />
-          <span>{item.paid ? '입금 완료' : '미입금'}</span>
+          <span>{item.paid === true ? '입금 완료' : '미입금'}</span>
         </label>
       )}
       {showNote ? <p className={styles.moneyNote}>발주서 인쇄에는 금액이 나오지 않습니다.</p> : null}
@@ -247,14 +254,21 @@ export function LedgerView({
   doneToday: OrderListItem[]
   onRestore: (item: OrderListItem) => void
 }) {
-  const quoted = orders.filter(item => typeof item.quoteAmount === 'number')
-  const total = quoted.reduce((sum, item) => sum + (item.quoteAmount ?? 0), 0)
-  const paidTotal = quoted.filter(item => item.paid).reduce((sum, item) => sum + (item.quoteAmount ?? 0), 0)
-  const unpaidTotal = total - paidTotal
-  const missingCount = orders.length - quoted.length
+  const [doneOpen, setDoneOpen] = useState(false)
+  const [unpaidOnly, setUnpaidOnly] = useState(false)
+  const income = orders.filter(item => !orderIsExpense(item) && typeof item.quoteAmount === 'number')
+  const incomeTotal = income.reduce((sum, item) => sum + (item.quoteAmount ?? 0), 0)
+  const paidTotal = income.filter(item => item.paid === true).reduce((sum, item) => sum + (item.quoteAmount ?? 0), 0)
+  const unpaidTotal = income.filter(item => item.paid !== true).reduce((sum, item) => sum + (item.quoteAmount ?? 0), 0)
+  const payoutTotal = orders
+    .filter(item => orderIsExpense(item) && typeof item.quoteAmount === 'number')
+    .reduce((sum, item) => sum + Math.abs(item.quoteAmount ?? 0), 0)
+  const quoteTotal = incomeTotal - payoutTotal
+  const missingCount = orders.filter(item => typeof item.quoteAmount !== 'number').length
+  const visibleOrders = unpaidOnly ? orders.filter(item => !orderIsExpense(item) && item.paid !== true) : orders
 
   const groups = new Map<string, OrderListItem[]>()
-  orders.forEach(item => {
+  visibleOrders.forEach(item => {
     const key = orderDateKey(item)
     const list = groups.get(key) ?? []
     list.push(item)
@@ -273,14 +287,34 @@ export function LedgerView({
       <p className={styles.moneyNote}>견적과 입금만 모아 둔 장부입니다. 발주서 인쇄에는 금액이 나오지 않습니다.</p>
       {notice ? <p className={styles.syncBadgeOff}>{notice}</p> : null}
       {doneToday.length > 0 ? (
-        <div className={styles.editBanner}>
-          <p>오늘 완료한 발주서 {doneToday.length}건. 잘못 누른 건만 복구할 수 있습니다.</p>
-          {doneToday.map(item => (
-            <p key={item.id}>
-              {item.ordererName || '(주문자 없음)'} · {item.orderProduct || '품목 없음'}
-              <button type="button" className={styles.ledgerMonthBtn} onClick={() => onRestore(item)}>복구</button>
-            </p>
-          ))}
+        <div className={styles.doneBanner}>
+          <span>오늘 완료한 발주서 {doneToday.length}건</span>
+          <button type="button" onClick={() => setDoneOpen(true)}>목록 보기</button>
+        </div>
+      ) : null}
+      {doneOpen ? (
+        <div className={styles.doneBack} onClick={() => setDoneOpen(false)}>
+          <div className={styles.donePanel} role="dialog" aria-label="오늘 완료한 발주서" onClick={event => event.stopPropagation()}>
+            <h2>오늘 완료한 발주서 {doneToday.length}건</h2>
+            <table>
+              <thead>
+                <tr><th>고객명</th><th>품목</th><th>완료시각</th><th /></tr>
+              </thead>
+              <tbody>
+                {doneToday.map(item => (
+                  <tr key={item.id}>
+                    <td>{item.ordererName || '(주문자 없음)'}</td>
+                    <td>{item.orderProduct || '품목 없음'}</td>
+                    <td>{doneClock(item)}</td>
+                    <td><button type="button" onClick={() => onRestore(item)}>복구</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className={styles.donePanelActions}>
+              <button type="button" className={styles.ledgerMonthBtn} onClick={() => setDoneOpen(false)}>닫기</button>
+            </div>
+          </div>
         </div>
       ) : null}
       {!synced && !notice ? (
@@ -300,24 +334,30 @@ export function LedgerView({
       <div className={styles.ledgerTotals}>
         <div>
           <span>견적 합계</span>
-          <strong>{formatWon(total)}</strong>
+          <strong>{formatWon(quoteTotal)}</strong>
+          <small className={styles.ledgerTotalNote}>수입 - 지출</small>
         </div>
         <div>
           <span>입금</span>
           <strong className={styles.paidMark}>{formatWon(paidTotal)}</strong>
         </div>
         <div>
+          <span>출금</span>
+          <strong>{formatWon(payoutTotal)}</strong>
+        </div>
+        <button type="button" className={unpaidOnly ? styles.ledgerTotalOn : undefined} onClick={() => setUnpaidOnly(on => !on)}>
           <span>미입금</span>
           <strong className={styles.unpaidMark}>{formatWon(unpaidTotal)}</strong>
-        </div>
+        </button>
       </div>
+      {unpaidOnly ? <p className={styles.hint}>미입금 건만 보고 있습니다. 미입금 칸을 다시 누르면 전체로 돌아갑니다.</p> : null}
       {missingCount > 0 ? (
         <p className={styles.hint}>금액이 비어 있는 발주서 {missingCount}건은 합계에서 빠집니다.</p>
       ) : null}
 
       {loading ? <p className={styles.orderListEmpty}>불러오는 중입니다.</p> : null}
-      {!loading && orders.length === 0 ? (
-        <p className={styles.orderListEmpty}>이 달에는 저장된 발주서가 없습니다.</p>
+      {!loading && visibleOrders.length === 0 ? (
+        <p className={styles.orderListEmpty}>{unpaidOnly ? '미입금 발주서가 없습니다.' : '이 달에는 저장된 발주서가 없습니다.'}</p>
       ) : null}
 
       {!loading && orders.length > 0 ? (

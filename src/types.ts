@@ -107,6 +107,8 @@ export interface OrderListItem {
   completed?: boolean
   /** 완료를 누른 날. YYYY-MM-DD. 당일 복구에만 쓴다. */
   completedOn?: string
+  /** 완료를 누른 시각. 없으면 날짜만 보여 준다. */
+  completedAt?: string
   /** 세금계산서 발행 */
   taxInvoice?: boolean
   /** 퀵 배송 */

@@ -1,11 +1,15 @@
 import type { OrderBlock, TshirtItem } from '../types'
 import { supabase } from './supabase'
 
-export const ADULT_SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'] as const
+export const COTTON_SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'] as const
+export const PERFORMANCE_SIZES = ['SS', 'S', 'M', 'L', 'LL', '3L', '4L', '5L'] as const
 export const KIDS_SIZES = ['110', '120', '130', '140', '150'] as const
+/** 면 성인 사이즈. 기능성은 adultSizes를 쓴다. */
+export const ADULT_SIZES = COTTON_SIZES
 
 export type TshirtKind = 'cotton' | 'performance'
 export type TshirtColor = 'white' | 'black'
+export type StockAudience = 'adult' | 'kids'
 
 export interface TshirtStockRow {
   id: string
@@ -14,6 +18,7 @@ export interface TshirtStockRow {
   size: string
   qty: number
   minQty: number
+  targetQty: number
 }
 
 export interface TshirtStockLoad {
@@ -24,13 +29,22 @@ export interface TshirtStockLoad {
 
 const KINDS: TshirtKind[] = ['cotton', 'performance']
 const COLORS: TshirtColor[] = ['white', 'black']
+const PERFORMANCE_ALIASES: Record<string, string> = { XS: 'SS', XL: 'LL', '2XL': '3L', '3XL': '4L' }
 
-export const STOCK_FILTERS: { kind: TshirtKind; color: TshirtColor; label: string }[] = [
-  { kind: 'cotton', color: 'white', label: '면 화이트' },
-  { kind: 'cotton', color: 'black', label: '면 블랙' },
-  { kind: 'performance', color: 'white', label: '기능성 화이트' },
-  { kind: 'performance', color: 'black', label: '기능성 블랙' },
+export const STOCK_FILTERS: { kind: TshirtKind; color: TshirtColor; label: string; short: string }[] = [
+  { kind: 'cotton', color: 'white', label: '면 화이트', short: '면 화이트' },
+  { kind: 'cotton', color: 'black', label: '면 블랙', short: '면 블랙' },
+  { kind: 'performance', color: 'white', label: '기능성 화이트', short: '기능 화이트' },
+  { kind: 'performance', color: 'black', label: '기능성 블랙', short: '기능 블랙' },
 ]
+
+export function adultSizes(kind: TshirtKind): readonly string[] {
+  return kind === 'performance' ? PERFORMANCE_SIZES : COTTON_SIZES
+}
+
+export function sizesFor(kind: TshirtKind, audience: StockAudience): readonly string[] {
+  return audience === 'kids' ? KIDS_SIZES : adultSizes(kind)
+}
 
 export function stockId(kind: TshirtKind, color: TshirtColor, size: string): string {
   return `${kind}_${color}_${size}`
@@ -48,6 +62,21 @@ export function shouldDeductStock(item: TshirtItem): boolean {
   return item.deductStock !== false
 }
 
+export function canonicalSize(kind: TshirtKind, size: string): string {
+  if (kind === 'performance' && PERFORMANCE_ALIASES[size]) return PERFORMANCE_ALIASES[size]
+  return size
+}
+
+export function orderNeed(row: Pick<TshirtStockRow, 'qty' | 'targetQty'>): number {
+  return Math.max(0, (row.targetQty || 10) - row.qty)
+}
+
+export function stockTone(qty: number, minQty = 2): '' | 'warn' | 'out' {
+  if (qty <= 0) return 'out'
+  if (qty <= minQty) return 'warn'
+  return ''
+}
+
 function asKind(value: unknown): TshirtKind | null {
   return KINDS.includes(value as TshirtKind) ? value as TshirtKind : null
 }
@@ -61,11 +90,8 @@ function missingTable(error: { code?: string; message?: string } | null): boolea
   return error?.code === '42P01' || error?.code === 'PGRST205' || message.includes('tshirt_stock')
 }
 
-export async function loadTshirtStock(): Promise<TshirtStockLoad> {
-  if (!supabase) return { rows: [], missing: false, error: false }
-  const { data, error } = await supabase.from('tshirt_stock').select('id, kind, color, size, qty, min_qty')
-  if (error) return { rows: [], missing: missingTable(error), error: !missingTable(error) }
-  const rows = (data ?? []).flatMap(row => {
+function mapRows(data: Record<string, unknown>[]): TshirtStockRow[] {
+  return data.flatMap(row => {
     const kind = asKind(row.kind)
     const color = asColor(row.color)
     if (!kind || !color || typeof row.size !== 'string') return []
@@ -76,17 +102,28 @@ export async function loadTshirtStock(): Promise<TshirtStockLoad> {
       size: row.size,
       qty: Number(row.qty) || 0,
       minQty: Number(row.min_qty) || 0,
+      targetQty: Number(row.target_qty) || 10,
     }]
   })
-  return { rows, missing: false, error: false }
+}
+
+export async function loadTshirtStock(): Promise<TshirtStockLoad> {
+  if (!supabase) return { rows: [], missing: false, error: false }
+  const full = await supabase.from('tshirt_stock').select('id, kind, color, size, qty, min_qty, target_qty')
+  const result = full.error && (full.error.message || '').includes('target_qty')
+    ? await supabase.from('tshirt_stock').select('id, kind, color, size, qty, min_qty')
+    : full
+  if (result.error) return { rows: [], missing: missingTable(result.error), error: !missingTable(result.error) }
+  return { rows: mapRows((result.data ?? []) as Record<string, unknown>[]), missing: false, error: false }
 }
 
 export async function adjustTshirtStock(kind: TshirtKind, color: TshirtColor, size: string, delta: number): Promise<{ qty: number | null; missing: boolean; error: string }> {
   if (!supabase) return { qty: null, missing: false, error: '서버에 연결되지 않았습니다.' }
+  const nextSize = canonicalSize(kind, size)
   const { data, error } = await supabase.rpc('adjust_tshirt_qty', {
     p_kind: kind,
     p_color: color,
-    p_size: size,
+    p_size: nextSize,
     p_delta: delta,
   })
   if (error) {
@@ -100,6 +137,35 @@ export async function adjustTshirtStock(kind: TshirtKind, color: TshirtColor, si
   return { qty: Number.isFinite(qty) ? qty : null, missing: false, error: '' }
 }
 
+export async function setTshirtStock(kind: TshirtKind, color: TshirtColor, size: string, qty: number): Promise<{ qty: number | null; missing: boolean; error: string }> {
+  if (!supabase) return { qty: null, missing: false, error: '서버에 연결되지 않았습니다.' }
+  const nextSize = canonicalSize(kind, size)
+  const { data, error } = await supabase.rpc('set_tshirt_qty', {
+    p_kind: kind,
+    p_color: color,
+    p_size: nextSize,
+    p_qty: qty,
+  })
+  if (error) {
+    return {
+      qty: null,
+      missing: missingTable(error) || (error.message || '').includes('set_tshirt_qty'),
+      error: missingTable(error) ? '' : error.message || '재고를 바꾸지 못했습니다.',
+    }
+  }
+  const next = typeof data === 'number' ? data : Number(data)
+  return { qty: Number.isFinite(next) ? next : null, missing: false, error: '' }
+}
+
+function pushJob(
+  jobs: { kind: TshirtKind; color: TshirtColor; size: string; delta: number }[],
+  pair: { kind: TshirtKind; color: TshirtColor },
+  size: string,
+  qty: number,
+) {
+  if (qty > 0) jobs.push({ ...pair, size: canonicalSize(pair.kind, size), delta: -qty })
+}
+
 /** 새 발주서 저장 뒤에만 호출한다. 수정 저장은 같은 수량을 두 번 빼지 않는다. */
 export async function deductTshirtBlocks(blocks: OrderBlock[]): Promise<string> {
   const jobs: { kind: TshirtKind; color: TshirtColor; size: string; delta: number }[] = []
@@ -107,16 +173,35 @@ export async function deductTshirtBlocks(blocks: OrderBlock[]): Promise<string> 
     if (block.orderType !== 'tshirt' || !block.tshirtItem || !shouldDeductStock(block.tshirtItem)) continue
     const pair = stockPair(block.tshirtItem)
     if (!pair) continue
-    for (const size of ADULT_SIZES) {
+    const seen = new Set<string>()
+    for (const size of adultSizes(pair.kind)) {
       const qty = block.tshirtItem.sizes?.[size] ?? 0
-      if (qty > 0) jobs.push({ ...pair, size, delta: -qty })
+      if (qty > 0) {
+        seen.add(canonicalSize(pair.kind, size))
+        pushJob(jobs, pair, size, qty)
+      }
+    }
+    for (const [size, qty] of Object.entries(block.tshirtItem.sizes ?? {})) {
+      const next = canonicalSize(pair.kind, size)
+      if (seen.has(next) || !(qty > 0)) continue
+      if (!adultSizes(pair.kind).includes(next) && !KIDS_SIZES.includes(next as typeof KIDS_SIZES[number])) continue
+      seen.add(next)
+      pushJob(jobs, pair, next, qty)
+    }
+    for (const entry of block.tshirtItem.kidsSizes ?? []) {
+      const next = canonicalSize(pair.kind, entry.size)
+      if (!KIDS_SIZES.includes(next as typeof KIDS_SIZES[number]) || seen.has(next)) continue
+      seen.add(next)
+      pushJob(jobs, pair, next, entry.quantity)
     }
   }
   if (jobs.length === 0) return ''
+  const failed: string[] = []
   for (const job of jobs) {
     const result = await adjustTshirtStock(job.kind, job.color, job.size, job.delta)
     if (result.missing) return '발주서는 저장했습니다. 티셔츠 재고 표가 없어 매장 수량은 빼지 못했습니다.'
-    if (result.error) return `발주서는 저장했습니다. 티셔츠 재고를 빼지 못했습니다. ${result.error}`
+    if (result.error || result.qty == null) failed.push(`${job.size} ${result.error || '응답 없음'}`)
   }
+  if (failed.length) return `발주서는 저장했습니다. 티셔츠 재고를 빼지 못했습니다. ${failed.join(' / ')}`
   return ''
 }

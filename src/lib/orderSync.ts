@@ -55,9 +55,10 @@ function normalizeOrder(raw: OrderListItem, dateKey?: string): OrderListItem {
   return {
     ...raw,
     dateKey: raw.dateKey || dateKey,
-    paid: !!raw.paid,
+    paid: raw.paid === true,
     completed: raw.completed === true,
     completedOn: typeof raw.completedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.completedOn) ? raw.completedOn : undefined,
+    completedAt: typeof raw.completedAt === 'string' && raw.completedAt ? raw.completedAt : undefined,
     quoteAmount: normalizeAmount(raw.quoteAmount),
     designImages: raw.designImages ?? [],
     orderBlocks: raw.orderBlocks ?? [],
@@ -191,7 +192,15 @@ export async function fetchOrdersForMonth(
   if (!supabase) return { orders: [], error: false }
   const secure = await supabase.rpc('fetch_ledger', { pw: password, month_key: monthKey })
   if (!secure.error) {
-    const rows = Array.isArray(secure.data) ? secure.data : []
+    let raw: unknown = secure.data
+    if (typeof raw === 'string') {
+      try {
+        raw = JSON.parse(raw) as unknown
+      } catch {
+        return { orders: [], error: true }
+      }
+    }
+    const rows = Array.isArray(raw) ? raw : []
     return { orders: monthOrdersFromRows(rows), error: false }
   }
   if (!isMissingApi(secure.error)) {
@@ -232,8 +241,11 @@ export function mergeMonthOrders(
   localOrders.filter(inMonth).forEach(item => {
     const prev = map.get(item.id)
     const merged = { ...prev, ...item, dateKey: orderDateKey(item) }
-    if (item.quoteAmount === undefined && prev?.quoteAmount != null) merged.quoteAmount = prev.quoteAmount
-    if (item.paid === undefined && prev) merged.paid = prev.paid
+    // 공개 목록에는 금액과 입금이 없다. 장부에서 받은 값을 화면 목록이 덮지 않게 한다.
+    if (item.quoteAmount === undefined && prev) {
+      if (prev.quoteAmount != null) merged.quoteAmount = prev.quoteAmount
+      merged.paid = prev.paid === true
+    }
     map.set(item.id, merged)
   })
   return Array.from(map.values()).sort((a, b) => orderDateKey(a).localeCompare(orderDateKey(b)) || a.id.localeCompare(b.id))

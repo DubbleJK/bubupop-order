@@ -1195,7 +1195,7 @@ function App() {
 
   const completeOrder = useCallback((item: OrderListItem) => {
     if (!window.confirm('할일 목록에서 뺄까요? 가계부 기록은 그대로 남습니다.')) return
-    const next = { ...item, completed: true, completedOn: getDateKey(), dateKey: orderDateKey(item) }
+    const next = { ...item, completed: true, completedOn: getDateKey(), completedAt: new Date().toISOString(), dateKey: orderDateKey(item) }
     void updateOrder(next, { includeMoney: false }).then(ok => {
       if (!ok) {
         setSaveNotice('서버에 저장하지 못했습니다. 완료 처리가 반영되지 않았습니다.')
