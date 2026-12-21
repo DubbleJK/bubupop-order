@@ -77,7 +77,9 @@ export function expectedStock(row: Pick<TshirtStockRow, 'qty' | 'orderedQty'>): 
 }
 
 export function orderNeed(row: Pick<TshirtStockRow, 'qty' | 'targetQty' | 'orderedQty'>): number {
-  return Math.max(0, (row.targetQty || 10) - expectedStock(row))
+  const projected = expectedStock(row)
+  if (projected > 2) return 0
+  return Math.max(1, (row.targetQty || 10) - projected)
 }
 
 export function stockTone(qty: number, minQty = 2): '' | 'warn' | 'out' {
