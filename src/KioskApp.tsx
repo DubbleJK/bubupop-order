@@ -9,8 +9,11 @@ import {
   STOCK_FILTERS,
   adultSizes,
   adjustTshirtStock,
+  cancelTshirtOrder,
   loadTshirtStock,
+  markTshirtOrdered,
   orderNeed,
+  receiveTshirtOrder,
   setTshirtStock,
   stockTone,
   type TshirtColor,
@@ -119,10 +122,46 @@ function methodMarks(item: OrderListItem): { label: string; tone: string }[] {
   return marks
 }
 
-function ShirtIcon({ color }: { color: TshirtColor }) {
+function ShirtIcon({ kind, color }: { kind: TshirtKind; color: TshirtColor }) {
+  const fill = color === 'black' ? '#1E293B' : '#FFFFFF'
+  const edge = color === 'black' ? '#0F172A' : '#CBD5E1'
+  const line = color === 'black' ? '#94A3B8' : '#94A3B8'
+  const rib = color === 'black' ? '#64748B' : '#CBD5E1'
   return (
-    <svg className="kioskShirt" viewBox="0 0 24 24" aria-hidden="true" data-color={color}>
-      <path d="M8 5.5 4.5 7.2 3 11l3 1.2V19h12v-6.8L21 11l-1.5-3.8L16 5.5 14.2 7.4a3.2 3.2 0 0 1-4.4 0Z" />
+    <svg className="kioskShirt" viewBox="0 0 36 36" aria-hidden="true" data-kind={kind} data-color={color}>
+      {kind === 'cotton' ? (
+        <>
+          <path
+            d="M12.1 8.1c1.2-1.8 3.1-2.7 5.9-2.7s4.7.9 5.9 2.7l5.6 2.1-2.2 5.4-2.5-.9v14.6H11.2V14.7l-2.5.9-2.2-5.4 5.6-2.1Z"
+            fill={fill}
+            stroke={edge}
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <path d="M14.2 8.2c.9 1.8 2.2 2.7 3.8 2.7s2.9-.9 3.8-2.7" fill="none" stroke={rib} strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M14.6 9.5c.8 1.2 1.9 1.8 3.4 1.8s2.6-.6 3.4-1.8" fill="none" stroke={line} strokeWidth="0.8" strokeLinecap="round" />
+          <path d="M11.4 27.6h13.2" fill="none" stroke={line} strokeWidth="0.9" strokeLinecap="round" />
+          <path d="M8.8 14.2 11.2 15" fill="none" stroke={line} strokeWidth="0.8" strokeLinecap="round" />
+          <path d="M27.2 14.2 24.8 15" fill="none" stroke={line} strokeWidth="0.8" strokeLinecap="round" />
+        </>
+      ) : (
+        <>
+          <path
+            d="M12.4 8.4 8.2 10.2 6.4 14.6l3.1 1.1v13.4h17V15.7l3.1-1.1-1.8-4.4-4.2-1.8-1.5 2.1h-6.2l-1.5-2.1Z"
+            fill={fill}
+            stroke={edge}
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <path d="M13.4 8.8 16.6 15.4" fill="none" stroke={line} strokeWidth="1" strokeLinecap="round" />
+          <path d="M22.6 8.8 19.4 15.4" fill="none" stroke={line} strokeWidth="1" strokeLinecap="round" />
+          <path d="M15.1 8.6h5.8l-1.3 2.2h-3.2L15.1 8.6Z" fill={color === 'black' ? '#334155' : '#F8FAFC'} stroke={edge} strokeWidth="0.8" />
+          <path d="M11.2 27.4h13.6" fill="none" stroke={line} strokeWidth="0.9" strokeLinecap="round" />
+          <circle cx="25.4" cy="25.6" r="4.1" fill="#0EA5A4" />
+          <path d="M23.2 25.7c.6-.7 1.1-.7 1.7 0s1.1.7 1.7 0" fill="none" stroke="#fff" strokeWidth="1" strokeLinecap="round" />
+          <path d="M23.2 27.1c.6-.7 1.1-.7 1.7 0s1.1.7 1.7 0" fill="none" stroke="#fff" strokeWidth="1" strokeLinecap="round" />
+        </>
+      )}
     </svg>
   )
 }
@@ -199,9 +238,14 @@ function OrderDialog({
             ))}
           </div>
         </div>
-        <div className="kioskModalActions">
-          <button type="button" className="kioskClose" onClick={onClose}>닫기</button>
-          <button type="button" className="kioskDone" disabled={moving} onClick={onDone}>완료</button>
+        <div className="kioskShipActions">
+          <button type="button" className="kioskModalClose" onClick={onClose}>닫기</button>
+          <button type="button" className="kioskShipDone" disabled={moving} onClick={onDone}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3.2 8.2 6.4 11.4 12.8 4.6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>출고 완료</span>
+          </button>
         </div>
       </div>
     </div>
@@ -228,9 +272,14 @@ export function KioskApp() {
   const [busyId, setBusyId] = useState('')
   const [lens, setLens] = useState<BoardLens>('all')
   const [laneFilter, setLaneFilter] = useState('all')
+  const [laneMenu, setLaneMenu] = useState(false)
   const [picked, setPicked] = useState<OrderListItem | null>(null)
+  const [undoShip, setUndoShip] = useState<OrderListItem | null>(null)
+  const undoTimer = useRef(0)
+  useEffect(() => () => window.clearTimeout(undoTimer.current), [])
   const [qtyEdit, setQtyEdit] = useState<{ size: string; value: string } | null>(null)
   const [needOpen, setNeedOpen] = useState(false)
+  const [needQty, setNeedQty] = useState<Record<string, string>>({})
   const busyRef = useRef('')
   const [refreshing, setRefreshing] = useState(false)
   const loadGen = useRef(0)
@@ -402,6 +451,11 @@ export function KioskApp() {
     return true
   })
   const lanes = useMemo(() => laneCatalog(lists, orders), [lists, orders])
+  const laneGroups = useMemo(() => groupByLane(visible, lanes.map(lane => lane.id)), [visible, lanes])
+  const selectedLane = laneFilter === 'all' ? null : lanes.find(lane => lane.id === laneFilter) ?? null
+  const laneTitle = selectedLane?.name || '전체 목록'
+  const laneCount = laneFilter === 'all' ? visible.length : laneGroups[laneFilter]?.length ?? 0
+  const laneTone = selectedLane?.tone || 'all'
   const sections = useMemo(() => {
     const groups = groupByLane(visible, lanes.map(lane => lane.id))
     return lanes
@@ -492,9 +546,21 @@ export function KioskApp() {
     window.addEventListener('pointercancel', up)
   }
   const shown = rows.filter(row => row.kind === filter.kind && row.color === filter.color)
+  const byStock = (a: TshirtStockRow, b: TshirtStockRow) => a.kind.localeCompare(b.kind) || a.color.localeCompare(b.color) || a.size.localeCompare(b.size, 'en', { numeric: true })
+  const orderedRows = rows.filter(row => row.orderedQty > 0).sort(byStock)
   const shortRows = rows
-    .filter(row => stockTone(row.qty, row.minQty))
-    .sort((a, b) => a.kind.localeCompare(b.kind) || a.color.localeCompare(b.color) || a.size.localeCompare(b.size, 'en', { numeric: true }))
+    .filter(row => orderNeed(row) > 0)
+    .sort(byStock)
+  const actionRows = rows
+    .filter(row => orderNeed(row) > 0 || row.orderedQty > 0)
+    .sort(byStock)
+  const needBar = shortRows.length > 0 && orderedRows.length > 0
+    ? `발주 필요 ${shortRows.length}건 · 발주중 ${orderedRows.length}건`
+    : shortRows.length > 0
+      ? `발주 필요 ${shortRows.length}건`
+      : orderedRows.length > 0
+        ? `발주중 ${orderedRows.length}건`
+        : ''
 
   const enter = async () => {
     if (checking) return
@@ -527,17 +593,36 @@ export function KioskApp() {
 
   const finishPicked = async () => {
     if (!picked || moving) return
-    if (!window.confirm('이 할 일을 완료할까요? 가계부 기록은 남습니다.')) return
     const next = { ...picked, completed: true, completedOn: getDateKey(), completedAt: new Date().toISOString() }
     setMoving(true)
     const ok = await updateOrder(next, { includeMoney: false })
     setMoving(false)
     if (!ok) {
-      setBoardNote('완료를 저장하지 못했습니다.')
+      setBoardNote('출고 완료를 저장하지 못했습니다.')
       return
     }
     setOrders(prev => prev.filter(order => order.id !== next.id))
     setPicked(null)
+    setBoardNote('')
+    setUndoShip(next)
+    window.clearTimeout(undoTimer.current)
+    undoTimer.current = window.setTimeout(() => setUndoShip(null), 5000)
+  }
+
+  const restoreShip = async () => {
+    if (!undoShip || moving) return
+    const next = { ...undoShip, completed: false }
+    delete next.completedOn
+    setMoving(true)
+    const ok = await updateOrder(next, { includeMoney: false })
+    setMoving(false)
+    if (!ok) {
+      setBoardNote('출고 완료를 되돌리지 못했습니다.')
+      return
+    }
+    window.clearTimeout(undoTimer.current)
+    setUndoShip(null)
+    setOrders(prev => (prev.some(order => order.id === next.id) ? prev : [next, ...prev]))
     setBoardNote('')
   }
 
@@ -554,6 +639,9 @@ export function KioskApp() {
         qty,
         minQty: current?.minQty ?? minQty,
         targetQty: current?.targetQty ?? targetQty,
+        orderStatus: current?.orderStatus ?? 'none',
+        orderedQty: current?.orderedQty ?? 0,
+        orderedAt: current?.orderedAt ?? null,
       })
       return next
     })
@@ -603,6 +691,59 @@ export function KioskApp() {
     setQtyEdit(null)
   }
 
+  const fillNeedQty = (list: TshirtStockRow[]) => {
+    const next: Record<string, string> = {}
+    list.forEach(row => {
+      const need = orderNeed(row)
+      if (need > 0) next[`${row.id}:order`] = String(need)
+      if (row.orderedQty > 0) next[`${row.id}:receive`] = String(row.orderedQty)
+    })
+    setNeedQty(next)
+  }
+
+  const openNeed = () => {
+    fillNeedQty(actionRows)
+    setNeedOpen(true)
+  }
+
+  const bumpNeed = (id: string, delta: number) => {
+    setNeedQty(prev => ({ ...prev, [id]: String(Math.max(1, (Number(prev[id]) || 0) + delta)) }))
+  }
+
+  const runNeed = async (row: TshirtStockRow, action: 'order' | 'receive' | 'cancel') => {
+    if (busyRef.current) return
+    if (action === 'cancel' && !window.confirm(`${stockLabel(row)} ${row.size} 발주를 취소할까요?`)) return
+    const key = action === 'receive' ? `${row.id}:receive` : `${row.id}:order`
+    const qty = Math.max(0, Number(needQty[key]) || 0)
+    if (action !== 'cancel' && qty <= 0) {
+      setStockNote('수량을 입력해 주세요.')
+      return
+    }
+    if (action === 'receive' && qty > row.orderedQty) {
+      setStockNote('수령 수량이 발주중 수량보다 많습니다.')
+      return
+    }
+    busyRef.current = row.id
+    setBusyId(row.id)
+    const result = action === 'order'
+      ? await markTshirtOrdered(row.kind, row.color, row.size, qty)
+      : action === 'receive'
+        ? await receiveTshirtOrder(row.kind, row.color, row.size, qty)
+        : await cancelTshirtOrder(row.kind, row.color, row.size)
+    busyRef.current = ''
+    setBusyId('')
+    if (result.error) {
+      setStockNote(result.error)
+      return
+    }
+    setStockNote('')
+    const loaded = await loadTshirtStock()
+    if (!loaded.error) {
+      setRows(loaded.rows)
+      fillNeedQty(loaded.rows.filter(item => orderNeed(item) > 0 || item.orderedQty > 0))
+    }
+  }
+
   if (!open) {
     return (
       <div className="kiosk">
@@ -621,8 +762,8 @@ export function KioskApp() {
     <div className="kiosk">
       <div className="kioskTop">
         <div className="kioskTabs" role="tablist">
-          <button type="button" className={tab === 'board' ? 'kioskTabOn' : 'kioskTab'} onClick={() => setTab('board')}>작업 현황판</button>
-          <button type="button" className={tab === 'stock' ? 'kioskTabOn' : 'kioskTab'} onClick={() => setTab('stock')}>티셔츠 재고</button>
+          <button type="button" className={tab === 'board' ? 'kioskTabOn' : 'kioskTab'} onClick={() => { setTab('board'); setLaneMenu(false) }}>작업 현황판</button>
+          <button type="button" className={tab === 'stock' ? 'kioskTabOn' : 'kioskTab'} onClick={() => { setTab('stock'); setLaneMenu(false) }}>티셔츠 재고</button>
         </div>
         <button type="button" className="kioskRefresh" aria-label="새로고침" disabled={refreshing} onClick={refreshNow}>
           <svg viewBox="0 0 24 24" aria-hidden="true" className={refreshing ? 'kioskRefreshSpin' : undefined}>
@@ -636,14 +777,6 @@ export function KioskApp() {
       <div className="kioskBody">
         {tab === 'board' ? (
           <>
-            <div className="kioskLaneChips" role="tablist" aria-label="목록별 보기">
-              <button type="button" className={laneFilter === 'all' ? 'kioskLaneChipOn' : 'kioskLaneChip'} onClick={() => setLaneFilter('all')}>전체</button>
-              {lanes.map(lane => (
-                <button key={lane.id} type="button" className={laneFilter === lane.id ? 'kioskLaneChipOn' : 'kioskLaneChip'} data-tone={lane.tone} onClick={() => setLaneFilter(lane.id)}>
-                  {lane.name}
-                </button>
-              ))}
-            </div>
             <div className="kioskStats">
               <button type="button" className={`kioskStat ${todayCount > 0 ? 'kioskStatHot' : ''} ${lens === 'today' ? 'kioskStatToday' : ''}`} onClick={() => setLens('today')}>
                 <span>오늘 출고</span><strong>{todayCount}</strong>
@@ -656,14 +789,50 @@ export function KioskApp() {
               </button>
             </div>
             {boardNote ? <p className="kioskNote">{boardNote}</p> : null}
+            <div className="kioskLanePick">
+              <button type="button" className="kioskLaneHead kioskLaneHeadBtn" data-tone={laneTone} aria-expanded={laneMenu} onClick={() => setLaneMenu(openMenu => !openMenu)}>
+                <i className="kioskLaneDot" aria-hidden="true" />
+                <span>{laneTitle}</span>
+                <b aria-hidden="true">▾</b>
+                <em>{laneCount}</em>
+              </button>
+              {laneMenu ? (
+                <>
+                  <button type="button" className="kioskLaneShade" aria-label="목록 메뉴 닫기" onClick={() => setLaneMenu(false)} />
+                  <div className="kioskLaneMenu" role="menu">
+                    <button type="button" role="menuitem" data-tone="all" data-on={laneFilter === 'all' ? '1' : undefined} onClick={() => { setLaneFilter('all'); setLaneMenu(false) }}>
+                      <i className="kioskLaneDot" aria-hidden="true" />
+                      <span>전체 목록</span>
+                      <em>{visible.length}</em>
+                      {laneFilter === 'all' ? <b>✓</b> : null}
+                    </button>
+                    {lanes.map(lane => {
+                      const count = laneGroups[lane.id]?.length ?? 0
+                      const on = laneFilter === lane.id
+                      return (
+                        <button key={lane.id} type="button" role="menuitem" data-tone={lane.tone} data-empty={count === 0 ? '1' : undefined} data-on={on ? '1' : undefined} onClick={() => { setLaneFilter(lane.id); setLaneMenu(false) }}>
+                          <i className="kioskLaneDot" aria-hidden="true" />
+                          <span>{lane.name}</span>
+                          <em>{count}</em>
+                          {on ? <b>✓</b> : null}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              ) : null}
+            </div>
             {visible.length === 0 ? <p className="kioskEmpty">{orders.length === 0 ? '대기 중인 발주서가 없습니다.' : '이 조건의 발주서가 없습니다.'}</p> : null}
+            {visible.length > 0 && sections.length === 0 ? <p className="kioskEmpty">이 목록의 발주서가 없습니다.</p> : null}
             {sections.map(section => (
               <section key={section.id} className="kioskLane" data-tone={section.tone}>
-                <header className="kioskLaneHead" data-tone={section.tone}>
-                  <i className="kioskLaneDot" aria-hidden="true" />
-                  <h2>{section.name}</h2>
-                  <em>{section.items.length}</em>
-                </header>
+                {laneFilter === 'all' ? (
+                  <header className="kioskLaneHead" data-tone={section.tone}>
+                    <i className="kioskLaneDot" aria-hidden="true" />
+                    <h2>{section.name}</h2>
+                    <em>{section.items.length}</em>
+                  </header>
+                ) : null}
                 <div className="kioskLaneGrid" data-kiosk-lane={section.id}>
                   {section.items.map((item, index) => {
                     const key = shipKey(item)
@@ -732,25 +901,33 @@ export function KioskApp() {
         ) : (
           <>
             <div className="kioskFilters">
-              {STOCK_FILTERS.map(item => (
-                <button
-                  key={item.label}
-                  type="button"
-                  className={filter.kind === item.kind && filter.color === item.color ? 'kioskFilterOn' : 'kioskFilter'}
-                  onClick={() => setFilter(item)}
-                >
-                  <ShirtIcon color={item.color} />
-                  <span>{item.short}</span>
-                </button>
-              ))}
+              {STOCK_FILTERS.map(item => {
+                const on = filter.kind === item.kind && filter.color === item.color
+                const held = rows
+                  .filter(row => row.kind === item.kind && row.color === item.color)
+                  .reduce((sum, row) => sum + row.qty, 0)
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className={on ? 'kioskFilterOn' : 'kioskFilter'}
+                    data-kind={item.kind}
+                    onClick={() => setFilter(item)}
+                  >
+                    <ShirtIcon kind={item.kind} color={item.color} />
+                    <span>{item.short}</span>
+                    <small>{held}장</small>
+                  </button>
+                )
+              })}
             </div>
             {stockNote ? <p className="kioskNote">{stockNote}</p> : null}
             {rows.length > 0 && !rows.some(row => row.size === '4XL' || row.size === 'SS' || row.size === '110') ? (
               <p className="kioskNote">새 사이즈 표가 아직 서버에 없습니다. 수량은 기존 사이즈만 보입니다.</p>
             ) : null}
-            {shortRows.length > 0 ? (
-              <button type="button" className="kioskNeedBar" onClick={() => setNeedOpen(true)}>
-                발주 필요 {shortRows.length}건
+            {needBar ? (
+              <button type="button" className={shortRows.length > 0 ? 'kioskNeedBar' : 'kioskNeedBar kioskNeedBarWait'} onClick={openNeed}>
+                {needBar}
               </button>
             ) : null}
             <div className="kioskStockList">
@@ -772,7 +949,7 @@ export function KioskApp() {
               <div className="kioskModalBack">
                 <form className="kioskQtyPad" onSubmit={event => { event.preventDefault(); void commitQty() }}>
                   <h2>{qtyEdit.size} 수량</h2>
-                  <input inputMode="numeric" value={qtyEdit.value} onChange={event => setQtyEdit({ ...qtyEdit, value: event.target.value.replace(/[^\d]/g, '') })} aria-label={`${qtyEdit.size} 수량`} autoFocus />
+                  <input inputMode="numeric" pattern="[0-9]*" value={qtyEdit.value} onChange={event => setQtyEdit({ ...qtyEdit, value: event.target.value.replace(/[^\d]/g, '') })} onFocus={event => event.target.select()} aria-label={`${qtyEdit.size} 수량`} autoFocus />
                   <div className="kioskModalActions">
                     <button type="button" className="kioskClose" onClick={() => setQtyEdit(null)}>취소</button>
                     <button type="submit" className="kioskDone" disabled={!!busyId}>저장</button>
@@ -783,29 +960,61 @@ export function KioskApp() {
             {needOpen ? (
               <div className="kioskModalBack">
                 <div className="kioskNeedPanel" role="dialog" aria-label="발주 필요">
-                  <h2>발주 필요 {shortRows.length}건</h2>
+                  <h2>{needBar || '발주 필요'}</h2>
                   <div className="kioskNeedList">
-                    {shortRows.map(row => (
-                      <button
-                        key={row.id}
-                        type="button"
-                        onClick={() => {
-                          setFilter({ kind: row.kind, color: row.color })
-                          setNeedOpen(false)
-                        }}
-                      >
-                        <span>{stockLabel(row)} {row.size}</span>
-                        <strong>현재 {row.qty}장 · {orderNeed(row)}벌 발주</strong>
-                      </button>
-                    ))}
+                    {actionRows.map(row => {
+                      const need = orderNeed(row)
+                      const waiting = row.orderedQty > 0
+                      const orderKey = `${row.id}:order`
+                      const receiveKey = `${row.id}:receive`
+                      return (
+                        <div key={row.id} className={waiting && need === 0 ? 'kioskNeedRow kioskNeedRowWait' : 'kioskNeedRow'}>
+                          <div className="kioskNeedHead">
+                            <span>{stockLabel(row)} {row.size}</span>
+                            <strong>현재 {row.qty}장</strong>
+                          </div>
+                          {waiting ? <p className="kioskNeedMeta">발주중 {row.orderedQty}벌</p> : null}
+                          {need > 0 ? <p className="kioskNeedMeta">{waiting ? `발주 필요 추가 ${need}벌` : `발주 필요 ${need}벌`}</p> : null}
+                          {need > 0 ? (
+                            <>
+                              <div className="kioskNeedQty">
+                                <button type="button" disabled={!!busyId} onClick={() => bumpNeed(orderKey, -1)}>-</button>
+                                <input inputMode="numeric" pattern="[0-9]*" value={needQty[orderKey] ?? ''} onChange={event => setNeedQty(prev => ({ ...prev, [orderKey]: event.target.value.replace(/[^\d]/g, '') }))} onFocus={event => event.target.select()} aria-label={`${stockLabel(row)} ${row.size} 발주 수량`} />
+                                <button type="button" disabled={!!busyId} onClick={() => bumpNeed(orderKey, 1)}>+</button>
+                              </div>
+                              <button type="button" className="kioskNeedOrder" disabled={!!busyId} onClick={() => { void runNeed(row, 'order') }}>발주 완료</button>
+                            </>
+                          ) : null}
+                          {waiting ? (
+                            <>
+                              <div className="kioskNeedQty">
+                                <button type="button" disabled={!!busyId} onClick={() => bumpNeed(receiveKey, -1)}>-</button>
+                                <input inputMode="numeric" pattern="[0-9]*" value={needQty[receiveKey] ?? ''} onChange={event => setNeedQty(prev => ({ ...prev, [receiveKey]: event.target.value.replace(/[^\d]/g, '') }))} onFocus={event => event.target.select()} aria-label={`${stockLabel(row)} ${row.size} 수령 수량`} />
+                                <button type="button" disabled={!!busyId} onClick={() => bumpNeed(receiveKey, 1)}>+</button>
+                              </div>
+                              <div className="kioskNeedActs">
+                                <button type="button" className="kioskNeedReceive" disabled={!!busyId} onClick={() => { void runNeed(row, 'receive') }}>수령 완료</button>
+                                <button type="button" className="kioskNeedCancel" disabled={!!busyId} onClick={() => { void runNeed(row, 'cancel') }}>발주 취소</button>
+                              </div>
+                            </>
+                          ) : null}
+                        </div>
+                      )
+                    })}
                   </div>
-                  <button type="button" className="kioskClose" onClick={() => setNeedOpen(false)}>닫기</button>
+                  <button type="button" className="kioskNeedClose" onClick={() => setNeedOpen(false)}>닫기</button>
                 </div>
               </div>
             ) : null}
           </>
         )}
       </div>
+      {undoShip ? (
+        <div className="kioskToast" role="status">
+          <span>출고 완료 처리했습니다</span>
+          <button type="button" disabled={moving} onClick={() => { void restoreShip() }}>되돌리기</button>
+        </div>
+      ) : null}
     </div>
   )
 }

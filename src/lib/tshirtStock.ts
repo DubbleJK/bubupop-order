@@ -11,6 +11,8 @@ export type TshirtKind = 'cotton' | 'performance'
 export type TshirtColor = 'white' | 'black'
 export type StockAudience = 'adult' | 'kids'
 
+export type TshirtOrderStatus = 'none' | 'ordered'
+
 export interface TshirtStockRow {
   id: string
   kind: TshirtKind
@@ -19,6 +21,9 @@ export interface TshirtStockRow {
   qty: number
   minQty: number
   targetQty: number
+  orderStatus: TshirtOrderStatus
+  orderedQty: number
+  orderedAt: string | null
 }
 
 export interface TshirtStockLoad {
@@ -67,8 +72,12 @@ export function canonicalSize(kind: TshirtKind, size: string): string {
   return size
 }
 
-export function orderNeed(row: Pick<TshirtStockRow, 'qty' | 'targetQty'>): number {
-  return Math.max(0, (row.targetQty || 10) - row.qty)
+export function expectedStock(row: Pick<TshirtStockRow, 'qty' | 'orderedQty'>): number {
+  return row.qty + Math.max(0, row.orderedQty || 0)
+}
+
+export function orderNeed(row: Pick<TshirtStockRow, 'qty' | 'targetQty' | 'orderedQty'>): number {
+  return Math.max(0, (row.targetQty || 10) - expectedStock(row))
 }
 
 export function stockTone(qty: number, minQty = 2): '' | 'warn' | 'out' {
@@ -103,16 +112,22 @@ function mapRows(data: Record<string, unknown>[]): TshirtStockRow[] {
       qty: Number(row.qty) || 0,
       minQty: Number(row.min_qty) || 0,
       targetQty: Number(row.target_qty) || 10,
+      orderStatus: row.order_status === 'ordered' || Number(row.ordered_qty) > 0 ? 'ordered' : 'none',
+      orderedQty: Math.max(0, Number(row.ordered_qty) || 0),
+      orderedAt: typeof row.ordered_at === 'string' ? row.ordered_at : null,
     }]
   })
 }
 
 export async function loadTshirtStock(): Promise<TshirtStockLoad> {
   if (!supabase) return { rows: [], missing: false, error: false }
-  const full = await supabase.from('tshirt_stock').select('id, kind, color, size, qty, min_qty, target_qty')
-  const result = full.error && (full.error.message || '').includes('target_qty')
-    ? await supabase.from('tshirt_stock').select('id, kind, color, size, qty, min_qty')
+  const full = await supabase.from('tshirt_stock').select('id, kind, color, size, qty, min_qty, target_qty, order_status, ordered_qty, ordered_at')
+  const withoutOrder = full.error && ((full.error.message || '').includes('order_status') || (full.error.message || '').includes('ordered_qty'))
+    ? await supabase.from('tshirt_stock').select('id, kind, color, size, qty, min_qty, target_qty')
     : full
+  const result = withoutOrder.error && (withoutOrder.error.message || '').includes('target_qty')
+    ? await supabase.from('tshirt_stock').select('id, kind, color, size, qty, min_qty')
+    : withoutOrder
   if (result.error) return { rows: [], missing: missingTable(result.error), error: !missingTable(result.error) }
   return { rows: mapRows((result.data ?? []) as Record<string, unknown>[]), missing: false, error: false }
 }
@@ -153,6 +168,55 @@ export async function setTshirtStock(kind: TshirtKind, color: TshirtColor, size:
       error: missingTable(error) ? '' : error.message || '재고를 바꾸지 못했습니다.',
     }
   }
+  const next = typeof data === 'number' ? data : Number(data)
+  return { qty: Number.isFinite(next) ? next : null, missing: false, error: '' }
+}
+
+function orderRpcError(error: { code?: string; message?: string } | null, name: string): { missing: boolean; error: string } {
+  const message = error?.message || ''
+  const missing = missingTable(error) || message.includes(name) || message.includes('order_status')
+  return {
+    missing,
+    error: missing ? '발주 상태 표가 아직 서버에 없습니다.' : message || '발주 상태를 바꾸지 못했습니다.',
+  }
+}
+
+export async function markTshirtOrdered(kind: TshirtKind, color: TshirtColor, size: string, qty: number): Promise<{ qty: number | null; missing: boolean; error: string }> {
+  if (!supabase) return { qty: null, missing: false, error: '서버에 연결되지 않았습니다.' }
+  const nextSize = canonicalSize(kind, size)
+  const { data, error } = await supabase.rpc('mark_tshirt_ordered', {
+    p_kind: kind,
+    p_color: color,
+    p_size: nextSize,
+    p_qty: qty,
+  })
+  if (error) return { qty: null, ...orderRpcError(error, 'mark_tshirt_ordered') }
+  const next = typeof data === 'number' ? data : Number(data)
+  return { qty: Number.isFinite(next) ? next : null, missing: false, error: '' }
+}
+
+export async function cancelTshirtOrder(kind: TshirtKind, color: TshirtColor, size: string): Promise<{ missing: boolean; error: string }> {
+  if (!supabase) return { missing: false, error: '서버에 연결되지 않았습니다.' }
+  const nextSize = canonicalSize(kind, size)
+  const { error } = await supabase.rpc('cancel_tshirt_order', {
+    p_kind: kind,
+    p_color: color,
+    p_size: nextSize,
+  })
+  if (error) return orderRpcError(error, 'cancel_tshirt_order')
+  return { missing: false, error: '' }
+}
+
+export async function receiveTshirtOrder(kind: TshirtKind, color: TshirtColor, size: string, qty: number): Promise<{ qty: number | null; missing: boolean; error: string }> {
+  if (!supabase) return { qty: null, missing: false, error: '서버에 연결되지 않았습니다.' }
+  const nextSize = canonicalSize(kind, size)
+  const { data, error } = await supabase.rpc('receive_tshirt_order', {
+    p_kind: kind,
+    p_color: color,
+    p_size: nextSize,
+    p_qty: qty,
+  })
+  if (error) return { qty: null, ...orderRpcError(error, 'receive_tshirt_order') }
   const next = typeof data === 'number' ? data : Number(data)
   return { qty: Number.isFinite(next) ? next : null, missing: false, error: '' }
 }
