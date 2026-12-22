@@ -8,13 +8,16 @@ import {
   KIDS_SIZES,
   STOCK_FILTERS,
   adultSizes,
+  orderedSizes,
   adjustTshirtStock,
   cancelTshirtOrder,
+  defaultTarget,
   loadTshirtStock,
   markTshirtOrdered,
   orderNeed,
   receiveTshirtOrder,
   setTshirtStock,
+  setTshirtTarget,
   stockTone,
   type TshirtColor,
   type TshirtKind,
@@ -280,6 +283,17 @@ export function KioskApp() {
   const [qtyEdit, setQtyEdit] = useState<{ size: string; value: string } | null>(null)
   const [needOpen, setNeedOpen] = useState(false)
   const [needQty, setNeedQty] = useState<Record<string, string>>({})
+  const [orderAdd, setOrderAdd] = useState('')
+  const [otherOpen, setOtherOpen] = useState(false)
+  const [otherKind, setOtherKind] = useState<TshirtKind>('cotton')
+  const [otherColor, setOtherColor] = useState<TshirtColor>('white')
+  const [otherSize, setOtherSize] = useState('XS')
+  const [otherQty, setOtherQty] = useState('1')
+  const [targetOpen, setTargetOpen] = useState(false)
+  const [adultTarget, setAdultTarget] = useState('10')
+  const [kidsTarget, setKidsTarget] = useState('5')
+  const [targetDraft, setTargetDraft] = useState<Record<string, string>>({})
+  const [targetFilter, setTargetFilter] = useState<{ kind: TshirtKind; color: TshirtColor }>(STOCK_FILTERS[0])
   const busyRef = useRef('')
   const [refreshing, setRefreshing] = useState(false)
   const loadGen = useRef(0)
@@ -638,7 +652,7 @@ export function KioskApp() {
         size,
         qty,
         minQty: current?.minQty ?? minQty,
-        targetQty: current?.targetQty ?? targetQty,
+        targetQty: current?.targetQty ?? targetQty ?? defaultTarget(size),
         orderStatus: current?.orderStatus ?? 'none',
         orderedQty: current?.orderedQty ?? 0,
         orderedAt: current?.orderedAt ?? null,
@@ -665,7 +679,7 @@ export function KioskApp() {
     }
     setStockNote('')
     const current = rows.find(row => row.id === id)
-    rememberQty(size, result.qty, current?.minQty ?? 2, current?.targetQty ?? 10)
+    rememberQty(size, result.qty, current?.minQty ?? 2, current?.targetQty ?? defaultTarget(size))
   }
 
   const commitQty = async () => {
@@ -687,7 +701,7 @@ export function KioskApp() {
     }
     setStockNote('')
     const current = rows.find(row => row.id === id)
-    rememberQty(qtyEdit.size, result.qty, current?.minQty ?? 2, current?.targetQty ?? 10)
+    rememberQty(qtyEdit.size, result.qty, current?.minQty ?? 2, current?.targetQty ?? defaultTarget(qtyEdit.size))
     setQtyEdit(null)
   }
 
@@ -708,6 +722,54 @@ export function KioskApp() {
 
   const bumpNeed = (id: string, delta: number) => {
     setNeedQty(prev => ({ ...prev, [id]: String(Math.max(1, (Number(prev[id]) || 0) + delta)) }))
+  }
+
+  const reloadStock = async () => {
+    const loaded = await loadTshirtStock()
+    if (!loaded.error) setRows(loaded.rows)
+    return loaded
+  }
+
+  const addOrder = async (kind: TshirtKind, color: TshirtColor, size: string, qty: number) => {
+    if (busyRef.current) return false
+    if (qty <= 0) {
+      setStockNote('수량을 입력해 주세요.')
+      return false
+    }
+    const id = `${kind}_${color}_${size}`
+    busyRef.current = id
+    setBusyId(id)
+    const result = await markTshirtOrdered(kind, color, size, qty)
+    busyRef.current = ''
+    setBusyId('')
+    if (result.error) {
+      setStockNote(result.error)
+      return false
+    }
+    setStockNote('')
+    await reloadStock()
+    return true
+  }
+
+  const saveTargets = async (updates: { row: TshirtStockRow; target: number }[]) => {
+    if (busyRef.current) return
+    busyRef.current = 'target'
+    setBusyId('target')
+    for (const item of updates) {
+      const result = await setTshirtTarget(item.row.kind, item.row.color, item.row.size, item.target)
+      if (result.error || result.target == null) {
+        busyRef.current = ''
+        setBusyId('')
+        setStockNote(result.error || '기준 수량을 저장하지 못했습니다.')
+        await reloadStock()
+        return
+      }
+    }
+    busyRef.current = ''
+    setBusyId('')
+    setStockNote('')
+    await reloadStock()
+    setTargetOpen(false)
   }
 
   const runNeed = async (row: TshirtStockRow, action: 'order' | 'receive' | 'cancel') => {
@@ -900,6 +962,15 @@ export function KioskApp() {
           </>
         ) : (
           <>
+            <div className="kioskStockHead">
+              <button type="button" className="kioskTargetBtn" aria-label="기준 설정" onClick={() => {
+                setAdultTarget('10')
+                setKidsTarget('5')
+                setTargetFilter(filter)
+                setTargetDraft(Object.fromEntries(rows.map(row => [row.id, String(row.targetQty)])))
+                setTargetOpen(true)
+              }}>⚙</button>
+            </div>
             <div className="kioskFilters">
               {STOCK_FILTERS.map(item => {
                 const on = filter.kind === item.kind && filter.color === item.color
@@ -931,15 +1002,15 @@ export function KioskApp() {
               </button>
             ) : null}
             <div className="kioskStockList">
-              {[...adultSizes(filter.kind), ...KIDS_SIZES].map(size => {
+              {orderedSizes(filter.kind).map(size => {
                 const row = shown.find(item => item.size === size)
                 const qty = row?.qty
                 const tone = row ? stockTone(row.qty, row.minQty) : ''
                 return (
                   <div key={size} className="kioskStockRow" data-low={tone || undefined}>
-                    <b>{size}</b>
+                    <b>{size}{row && row.orderedQty > 0 ? <small>발주중 {row.orderedQty}</small> : null}</b>
                     <button type="button" disabled={!!busyId || !row} onClick={() => { void changeQty(size, -1) }}>-1</button>
-                    <button type="button" className="kioskStockQty" data-low={tone || undefined} disabled={!row} onClick={() => setQtyEdit({ size, value: String(qty ?? 0) })}>{row ? qty : '—'}</button>
+                    <button type="button" className="kioskStockQty" data-low={tone || undefined} disabled={!row} onClick={() => { setOrderAdd('1'); setQtyEdit({ size, value: String(qty ?? 0) }) }}>{row ? qty : '—'}</button>
                     <button type="button" disabled={!!busyId || !row} onClick={() => { void changeQty(size, 1) }}>+1</button>
                   </div>
                 )
@@ -954,6 +1025,21 @@ export function KioskApp() {
                     <button type="button" className="kioskClose" onClick={() => setQtyEdit(null)}>취소</button>
                     <button type="submit" className="kioskDone" disabled={!!busyId}>저장</button>
                   </div>
+                  <div className="kioskOrderAdd">
+                    <p>발주 추가</p>
+                    <input inputMode="numeric" pattern="[0-9]*" value={orderAdd} onChange={event => setOrderAdd(event.target.value.replace(/[^\d]/g, ''))} onFocus={event => event.target.select()} aria-label={`${qtyEdit.size} 발주 추가 수량`} />
+                    <button type="button" disabled={!!busyId} onClick={() => { void addOrder(filter.kind, filter.color, qtyEdit.size, Math.max(0, Number(orderAdd) || 0)).then(ok => { if (ok) setQtyEdit(null) }) }}>발주 추가</button>
+                  </div>
+                  {(() => {
+                    const current = rows.find(row => row.kind === filter.kind && row.color === filter.color && row.size === qtyEdit.size)
+                    if (!current || current.orderedQty <= 0) return null
+                    return (
+                      <div className="kioskOrderAdd">
+                        <p>발주중 {current.orderedQty}벌</p>
+                        <button type="button" disabled={!!busyId} onClick={() => { void receiveTshirtOrder(current.kind, current.color, current.size, current.orderedQty).then(async result => { if (result.error) setStockNote(result.error); else { setStockNote(''); await reloadStock(); setQtyEdit(null) } }) }}>수령 완료</button>
+                      </div>
+                    )
+                  })()}
                 </form>
               </div>
             ) : null}
@@ -1022,7 +1108,73 @@ export function KioskApp() {
                       )
                     })}
                   </div>
+                  <button type="button" className="kioskNeedMore" onClick={() => { setOtherKind(filter.kind); setOtherColor(filter.color); setOtherSize(adultSizes(filter.kind)[0]); setOtherQty('1'); setOtherOpen(true) }}>+ 다른 사이즈 발주 추가</button>
                   <button type="button" className="kioskNeedClose" onClick={() => setNeedOpen(false)}>닫기</button>
+                </div>
+              </div>
+            ) : null}
+            {otherOpen ? (
+              <div className="kioskModalBack">
+                <div className="kioskQtyPad" role="dialog" aria-label="다른 사이즈 발주 추가">
+                  <h2>다른 사이즈 발주 추가</h2>
+                  <div className="kioskOtherPick">
+                    {STOCK_FILTERS.map(item => (
+                      <button key={item.label} type="button" className={otherKind === item.kind && otherColor === item.color ? 'kioskFilterOn' : 'kioskFilter'} data-kind={item.kind} onClick={() => { setOtherKind(item.kind); setOtherColor(item.color); setOtherSize(adultSizes(item.kind)[0]) }}>{item.short}</button>
+                    ))}
+                  </div>
+                  <div className="kioskOtherPick">
+                    {orderedSizes(otherKind).map(size => (
+                      <button key={size} type="button" className={otherSize === size ? 'kioskLaneChipOn' : 'kioskLaneChip'} onClick={() => setOtherSize(size)}>{size}</button>
+                    ))}
+                  </div>
+                  <input inputMode="numeric" pattern="[0-9]*" value={otherQty} onChange={event => setOtherQty(event.target.value.replace(/[^\d]/g, ''))} onFocus={event => event.target.select()} aria-label="발주 추가 수량" />
+                  <div className="kioskModalActions">
+                    <button type="button" className="kioskClose" onClick={() => setOtherOpen(false)}>취소</button>
+                    <button type="button" className="kioskDone" disabled={!!busyId} onClick={() => { void addOrder(otherKind, otherColor, otherSize, Math.max(0, Number(otherQty) || 0)).then(ok => { if (ok) setOtherOpen(false) }) }}>발주 추가</button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+            {targetOpen ? (
+              <div className="kioskModalBack">
+                <div className="kioskTargetPanel" role="dialog" aria-label="기준 설정">
+                  <h2>기준 설정</h2>
+                  <p>0이면 발주 필요에서 빠집니다. 공통 기준 저장은 면·기능, 화이트·블랙 전체에 적용됩니다.</p>
+                  {stockNote ? <p className="kioskNote">{stockNote}</p> : null}
+                  <div className="kioskTargetCommon">
+                    <div className="kioskTargetCommonFields">
+                      <label>성인 공통<input inputMode="numeric" pattern="[0-9]*" value={adultTarget} onChange={event => setAdultTarget(event.target.value.replace(/[^\d]/g, ''))} /></label>
+                      <label>아동 공통<input inputMode="numeric" pattern="[0-9]*" value={kidsTarget} onChange={event => setKidsTarget(event.target.value.replace(/[^\d]/g, ''))} /></label>
+                    </div>
+                    <button type="button" className="kioskCommonSave" disabled={!!busyId} onClick={() => {
+                      const adult = Math.max(0, Number(adultTarget) || 0)
+                      const kids = Math.max(0, Number(kidsTarget) || 0)
+                      void saveTargets(rows.map(row => ({ row, target: (KIDS_SIZES as readonly string[]).includes(row.size) ? kids : adult })))
+                    }}>공통 기준 저장</button>
+                  </div>
+                  <div className="kioskFilters kioskTargetFilters">
+                    {STOCK_FILTERS.map(item => (
+                      <button key={item.label} type="button" className={targetFilter.kind === item.kind && targetFilter.color === item.color ? 'kioskFilterOn' : 'kioskFilter'} data-kind={item.kind} onClick={() => setTargetFilter(item)}>
+                        <span>{item.short}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="kioskTargetList">
+                    {orderedSizes(targetFilter.kind).map(size => {
+                      const row = rows.find(item => item.kind === targetFilter.kind && item.color === targetFilter.color && item.size === size)
+                      return (
+                        <label key={`${targetFilter.kind}-${targetFilter.color}-${size}`}>{size}
+                          <input inputMode="numeric" pattern="[0-9]*" disabled={!row} value={row ? targetDraft[row.id] ?? String(row.targetQty) : ''} onChange={event => row && setTargetDraft(prev => ({ ...prev, [row.id]: event.target.value.replace(/[^\d]/g, '') }))} />
+                        </label>
+                      )
+                    })}
+                  </div>
+                  <div className="kioskModalActions">
+                    <button type="button" className="kioskClose" onClick={() => setTargetOpen(false)}>닫기</button>
+                    <button type="button" className="kioskDone" disabled={!!busyId} onClick={() => {
+                      void saveTargets(rows.filter(row => row.kind === targetFilter.kind && row.color === targetFilter.color).map(row => ({ row, target: Math.max(0, Number(targetDraft[row.id]) || 0) })))
+                    }}>이 종류 저장</button>
+                  </div>
                 </div>
               </div>
             ) : null}

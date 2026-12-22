@@ -70,7 +70,7 @@ export function TshirtSizeFields({
       </div>
       {note ? <p className={styles.hint}>{note}</p> : null}
       <button type="button" className={styles.ledgerMonthBtn} onClick={() => setKidsOpen(open => !open)}>
-        {kidsOpen ? '아동 사이즈 접기' : '아동 사이즈 110~150'}
+        {kidsOpen ? '아동 사이즈 접기' : '아동 사이즈 110~160'}
       </button>
       {kidsOpen ? (
         <div className={styles.tshirtSizeGrid}>
@@ -96,7 +96,7 @@ export function TshirtSizeFields({
             checked={shouldDeductStock(item)}
             onChange={event => onChange({ ...item, deductStock: event.target.checked })}
           />
-          <span>저장 시 매장 재고에서 빼기. 면 XS~4XL, 기능성 SS~5L, 아동 110~150이 새 저장에서만 빠집니다. 수정 저장은 다시 빼지 않습니다.</span>
+          <span>저장 시 매장 재고에서 빼기. 면 XS~4XL, 기능성 SS~5L, 아동 110~160이 새 저장에서만 빠집니다. 수정 저장은 다시 빼지 않습니다.</span>
         </label>
       ) : null}
       <label className={styles.tshirtSizeMemo}>

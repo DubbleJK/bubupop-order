@@ -40,6 +40,7 @@ import {
   type SyncResult,
 } from './lib/inventorySync'
 import { InventoryAdmin, ItemEditor, blankItem } from './InventoryAdmin'
+import { TshirtStockPanel } from './TshirtStockPanel'
 import styles from './App.module.css'
 
 export function stockTabLabel(alert: StockTabAlert): string {
@@ -305,6 +306,7 @@ export function InventoryView({
       {snapshot.localOnly ? <p className={styles.stockHint}>이 브라우저에만 재고가 저장됩니다.</p> : null}
       {snapshot.missing ? <p className={styles.stockHint}>재고 표가 아직 없습니다. Supabase에서 supabase-inventory-checks.sql 을 한 번 실행해 주세요.</p> : null}
       {notice ? <p className={styles.stockHint}>{notice}</p> : null}
+      <TshirtStockPanel />
       {pendingChecks > 0 ? (
         <p className={styles.stockHint}>
           재고 확인 요청 {pendingChecks}건이 서버에 전달되지 않았습니다.
@@ -433,7 +435,7 @@ export function InventoryView({
             )}
           </div>
         ) : null}
-        <ul className={styles.stockList}>
+        <ul className={`${styles.stockList} ${styles.stockListCompact}`}>
           {urgent.map(item => (
             <ItemCard
               key={item.id}
@@ -451,7 +453,7 @@ export function InventoryView({
           </button>
         ) : null}
         {(!showFold || showEnough || Boolean(query.trim())) && enough.length > 0 ? (
-          <ul className={styles.stockList}>
+          <ul className={`${styles.stockList} ${styles.stockListCompact}`}>
             {enough.map(item => (
               <ItemCard key={item.id} item={item} snapshot={snapshot} focused={focusItemId === item.id} onEdit={() => setEditingItem(item)} onDone={report} />
             ))}
@@ -507,6 +509,10 @@ function ItemCard({
   const [ordering, setOrdering] = useState(false)
   const [busy, setBusy] = useState(false)
   const [detailOpen, setDetailOpen] = useState(false)
+  const [rowOpen, setRowOpen] = useState(focused)
+  useEffect(() => {
+    if (focused) setRowOpen(true)
+  }, [focused])
   const supplier = snapshot.suppliers.find(row => row.id === item.supplierId)
   const category = snapshot.categories.find(row => row.id === item.categoryId)
   const groups = snapshot.groups.filter(group => item.groupIds.includes(group.id))
@@ -536,19 +542,42 @@ function ItemCard({
     ? ['order_now', 'order_reserved', 'enough']
     : ['order_now', 'order_reserved', 'enough', 'ordering']
   return (
-    <li id={`stock-item-${item.id}`} className={`${focused ? styles.stockItemFocus : styles.stockItem} ${tone}`.trim()}>
-      <div className={styles.stockCardTop}>
-        <div>
+    <li id={`stock-item-${item.id}`} className={`${focused ? styles.stockItemFocus : styles.stockItem} ${styles.stockItemCompact} ${tone}`.trim()}>
+      <div className={styles.stockCompactRow}>
+        <div className={styles.stockCompactMain}>
           <strong className={styles.stockItemName}>{item.name}</strong>
-          {item.spec ? <p className={styles.stockMeta}>{item.spec}</p> : null}
           <p className={styles.stockMeta}>
-            {groups.map(group => group.name).join(', ') || '그룹 없음'}
-            {item.manageMode === 'quantity' && item.minQty != null ? ` · 최소 ${item.minQty}${item.unit}` : ''}
+            {[
+              item.spec,
+              groups.map(group => group.name).join(', ') || '그룹 없음',
+              item.manageMode === 'quantity' && item.minQty != null ? `최소 ${item.minQty}${item.unit}` : '',
+              item.manageMode === 'quantity' && item.qty != null && item.minQty != null && item.qty <= item.minQty ? '최소 이하' : '',
+            ].filter(Boolean).join(' · ')}
           </p>
         </div>
+        {item.manageMode === 'quantity' ? (
+          <div className={styles.stockCompactQty}>
+            <button type="button" className={styles.stockQtyBtn} disabled={busy} onClick={() => void run(() => applyInventoryQty(item.id, { kind: 'delta', delta: -1 }, qtyKey(item, 'delta', '-1')))}>-</button>
+            <div className={styles.stockQtyValue}>
+              <strong>{item.qty == null ? '미입력' : `${item.qty}${item.unit || '개'}`}</strong>
+            </div>
+            <button type="button" className={styles.stockQtyBtn} disabled={busy} onClick={() => void run(() => applyInventoryQty(item.id, { kind: 'delta', delta: 1 }, qtyKey(item, 'delta', '1')))}>+</button>
+          </div>
+        ) : <div className={styles.stockCompactQty} aria-hidden="true" />}
         <span className={styles.stockBadge}>{PURCHASE_STATUS_LABEL[item.purchaseStatus]}</span>
+        <button
+          type="button"
+          className={styles.stockItemArrow}
+          aria-expanded={rowOpen}
+          aria-label={rowOpen ? `${item.name} 접기` : `${item.name} 열기`}
+          onClick={() => setRowOpen(open => !open)}
+        >
+          <span aria-hidden="true">{rowOpen ? '▾' : '▸'}</span>
+        </button>
       </div>
 
+      {rowOpen ? (
+        <>
       {item.manageMode === 'quantity' && item.qty != null && item.minQty != null && item.qty <= item.minQty ? (
         <p className={styles.stockLowWarning}>
           {item.purchaseStatus === 'order_reserved'
@@ -557,16 +586,6 @@ function ItemCard({
               ? '최소 재고 기준 이하 (발주중 유지)'
               : '최소 재고 기준 이하'}
         </p>
-      ) : null}
-      {item.manageMode === 'quantity' ? (
-        <div className={styles.stockQtyRow}>
-          <button type="button" className={styles.stockQtyBtn} disabled={busy} onClick={() => void run(() => applyInventoryQty(item.id, { kind: 'delta', delta: -1 }, qtyKey(item, 'delta', '-1')))}>-</button>
-          <div className={styles.stockQtyValue}>
-            <strong>{item.qty == null ? '미입력' : item.qty}</strong>
-            <span>{item.unit || '개'}</span>
-          </div>
-          <button type="button" className={styles.stockQtyBtn} disabled={busy} onClick={() => void run(() => applyInventoryQty(item.id, { kind: 'delta', delta: 1 }, qtyKey(item, 'delta', '1')))}>+</button>
-        </div>
       ) : null}
 
       <details className={styles.stockDisclosure}>
@@ -715,6 +734,8 @@ function ItemCard({
             삭제
           </button>
         </div>
+      ) : null}
+        </>
       ) : null}
     </li>
   )

@@ -3466,9 +3466,101 @@
 .stockPage .stockTools { display: grid; gap: 10px; }
 .stockPage .stockHead { justify-content: space-between; }
 .stockPage .stockList:empty { display: none; }
+.stockPage .stockListCompact { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .stockPage .stockMetric { min-width: 0; }
 .stockPage .stockItem, .stockPage .stockItemFocus { min-width: 0; overflow-wrap: anywhere; }
 .stockPage .stockCardTop > div { flex: 1; min-width: 0; }
+.stockPage .stockItemCompact {
+  padding: 8px 10px;
+  gap: 8px;
+  border-radius: 12px;
+}
+.stockCompactRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px 108px 32px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.stockCompactMain {
+  min-width: 0;
+}
+.stockPage .stockItemCompact .stockItemName {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.stockPage .stockItemCompact .stockMeta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stockCompactQty {
+  display: grid;
+  grid-template-columns: 32px 56px 32px;
+  align-items: center;
+  justify-items: center;
+  gap: 6px;
+  width: 132px;
+}
+.stockPage .stockItemCompact .stockQtyBtn {
+  width: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  font-size: 1.05rem;
+}
+.stockPage .stockItemCompact .stockQtyValue {
+  width: 56px;
+  min-width: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+.stockPage .stockItemCompact .stockQtyValue strong {
+  font-size: 1.05rem;
+  white-space: nowrap;
+}
+.stockPage .stockItemCompact .stockBadge {
+  width: 108px;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+}
+.stockItemArrow {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 8px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 16px;
+  line-height: 1;
+}
+@media (max-width: 720px) {
+  .stockCompactRow {
+    grid-template-columns: 132px minmax(0, 1fr) 32px;
+    grid-template-areas:
+      "name name arrow"
+      "qty badge arrow";
+  }
+  .stockCompactMain { grid-area: name; }
+  .stockCompactQty { grid-area: qty; }
+  .stockPage .stockItemCompact .stockBadge {
+    grid-area: badge;
+    width: auto;
+    justify-self: start;
+  }
+  .stockItemArrow {
+    grid-area: arrow;
+    align-self: start;
+  }
+}
 .stockPage .stockUrgent .stockBadge { background: #fee2e2; color: #991b1b; }
 .stockPage .stockSoon .stockBadge { background: #ffedd5; color: #9a3412; }
 .stockPage .stockOrdering .stockBadge { background: #fef3c7; color: #854d0e; }

@@ -3,7 +3,7 @@ import { supabase } from './supabase'
 
 export const COTTON_SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'] as const
 export const PERFORMANCE_SIZES = ['SS', 'S', 'M', 'L', 'LL', '3L', '4L', '5L'] as const
-export const KIDS_SIZES = ['110', '120', '130', '140', '150'] as const
+export const KIDS_SIZES = ['110', '120', '130', '140', '150', '160'] as const
 /** 면 성인 사이즈. 기능성은 adultSizes를 쓴다. */
 export const ADULT_SIZES = COTTON_SIZES
 
@@ -51,6 +51,10 @@ export function sizesFor(kind: TshirtKind, audience: StockAudience): readonly st
   return audience === 'kids' ? KIDS_SIZES : adultSizes(kind)
 }
 
+export function orderedSizes(kind: TshirtKind): string[] {
+  return [...adultSizes(kind), ...KIDS_SIZES]
+}
+
 export function stockId(kind: TshirtKind, color: TshirtColor, size: string): string {
   return `${kind}_${color}_${size}`
 }
@@ -76,10 +80,15 @@ export function expectedStock(row: Pick<TshirtStockRow, 'qty' | 'orderedQty'>): 
   return row.qty + Math.max(0, row.orderedQty || 0)
 }
 
+export function defaultTarget(size: string): number {
+  return (KIDS_SIZES as readonly string[]).includes(size) ? 5 : 10
+}
+
 export function orderNeed(row: Pick<TshirtStockRow, 'qty' | 'targetQty' | 'orderedQty'>): number {
+  if (row.targetQty <= 0) return 0
   const projected = expectedStock(row)
   if (projected > 2) return 0
-  return Math.max(1, (row.targetQty || 10) - projected)
+  return Math.max(1, row.targetQty - projected)
 }
 
 export function stockTone(qty: number, minQty = 2): '' | 'warn' | 'out' {
@@ -113,7 +122,7 @@ function mapRows(data: Record<string, unknown>[]): TshirtStockRow[] {
       size: row.size,
       qty: Number(row.qty) || 0,
       minQty: Number(row.min_qty) || 0,
-      targetQty: Number(row.target_qty) || 10,
+      targetQty: row.target_qty == null || row.target_qty === '' ? defaultTarget(row.size) : Math.max(0, Number(row.target_qty) || 0),
       orderStatus: row.order_status === 'ordered' || Number(row.ordered_qty) > 0 ? 'ordered' : 'none',
       orderedQty: Math.max(0, Number(row.ordered_qty) || 0),
       orderedAt: typeof row.ordered_at === 'string' ? row.ordered_at : null,
@@ -207,6 +216,24 @@ export async function cancelTshirtOrder(kind: TshirtKind, color: TshirtColor, si
   })
   if (error) return orderRpcError(error, 'cancel_tshirt_order')
   return { missing: false, error: '' }
+}
+
+export async function setTshirtTarget(kind: TshirtKind, color: TshirtColor, size: string, target: number): Promise<{ target: number | null; missing: boolean; error: string }> {
+  if (!supabase) return { target: null, missing: false, error: '서버에 연결되지 않았습니다.' }
+  const nextSize = canonicalSize(kind, size)
+  const { data, error } = await supabase.rpc('set_tshirt_target', {
+    p_kind: kind,
+    p_color: color,
+    p_size: nextSize,
+    p_target: target,
+  })
+  if (error) {
+    const message = error.message || ''
+    const missing = missingTable(error) || message.includes('set_tshirt_target')
+    return { target: null, missing, error: missing ? '기준 수량 저장은 서버 SQL을 실행한 뒤에 됩니다.' : message || '기준 수량을 저장하지 못했습니다.' }
+  }
+  const next = typeof data === 'number' ? data : Number(data)
+  return { target: Number.isFinite(next) ? next : null, missing: false, error: '' }
 }
 
 export async function receiveTshirtOrder(kind: TshirtKind, color: TshirtColor, size: string, qty: number): Promise<{ qty: number | null; missing: boolean; error: string }> {

@@ -1,0 +1,215 @@
+.shirtStock {
+  margin: 0 0 18px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.shirtStockHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shirtStock[data-open='true'] .shirtStockHead {
+  margin-bottom: 8px;
+}
+
+.shirtStockHead h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.shirtStockHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shirtStockGear,
+.shirtStockArrow {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.shirtStockArrow {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.shirtStockNote {
+  margin: 0 0 8px;
+  color: #be123c;
+  font-size: 13px;
+}
+
+.shirtStockFilters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.shirtStockFilter,
+.shirtStockFilterOn {
+  min-height: 36px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  color: #334155;
+  font-weight: 700;
+}
+
+.shirtStockFilterOn {
+  border-color: #4338ca;
+  background: #eef2ff;
+  color: #0f172a;
+}
+
+.shirtStockList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shirtStockRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.shirtStockRow[data-low='warn'] { background: #fff7ed; }
+.shirtStockRow[data-low='out'] { background: #fff1f2; }
+
+.shirtStockRow b {
+  width: 72px;
+  font-size: 14px;
+}
+
+.shirtStockRow b small {
+  display: block;
+  color: #334155;
+  font-size: 11px;
+}
+
+.shirtStockRow button,
+.shirtStockRow input,
+.shirtStockDialog button,
+.shirtStockDialog input {
+  min-height: 34px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.shirtStockRow button {
+  padding: 0 10px;
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  font-weight: 700;
+}
+
+.shirtQtyBtn {
+  width: 36px;
+  padding: 0;
+}
+
+.shirtOrderBtn,
+.shirtReceiveBtn {
+  background: #e8f3ec;
+  border-color: #b7d7c3;
+  color: #245c3a;
+}
+
+.shirtCancelBtn {
+  background: #fff7f7;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.shirtStockRow input {
+  width: 52px;
+  text-align: center;
+}
+
+.shirtStockBack {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.shirtStockDialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 48px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.shirtStockDialog h3,
+.shirtStockDialog p {
+  margin: 0 0 8px;
+}
+
+.shirtStockDialog label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.shirtTargetCommon {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.shirtTargetCommonFields {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.shirtTargetCommon label {
+  align-items: center;
+  margin-bottom: 0;
+}
+
+.shirtStockDialog .shirtCommonSave {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #3d6b4f;
+  color: #fff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.shirtStockDialog input {
+  width: 72px;
+  text-align: center;
+}
+
+.shirtStockDialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
