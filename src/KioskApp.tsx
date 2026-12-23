@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { boardItemLines, dateFromKey, dateKeyFromDate, scheduledDueDay, type BoardItemLine } from './lib/orderFormat'
 import { groupByLane, laneIdsFor, laneKey, listTone, moveOrder, withBuiltinLists, type OrderListDef } from './lib/orderLanes'
 import { loadOrderLists } from './lib/orderLists'
+import { generateRecurringTasks } from './lib/recurringTasks'
 import { fetchOpenOrders, getDateKey, updateOrder } from './lib/orderSync'
 import { holdKioskSession, isShopSessionOpen, lockShopSession, matchesShopPin, resumeShopByIp, shopPinMessage, shopSessionLive, touchShopSession } from './lib/shopPin'
 import {
@@ -353,7 +354,7 @@ export function KioskApp() {
     if (dragRef.current || movingRef.current) return
     const gen = ++loadGen.current
     if (manual) setRefreshing(true)
-    void Promise.all([loadOrderLists(), fetchOpenOrders()]).then(([loaded, result]) => {
+    void generateRecurringTasks().then(() => Promise.all([loadOrderLists(), fetchOpenOrders()])).then(([loaded, result]) => {
       if (gen !== loadGen.current) return
       setLists(withBuiltinLists(loaded))
       if (result.error) setBoardNote('주문을 다시 불러오지 못했습니다.')
@@ -1180,6 +1181,7 @@ export function KioskApp() {
             ) : null}
           </>
         )}
+        <a className="kioskOrderLink" href="/">발주서로 가기</a>
       </div>
       {undoShip ? (
         <div className="kioskToast" role="status">

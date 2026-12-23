@@ -1,0 +1,121 @@
+.recurBack {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.recurPanel {
+  width: min(520px, calc(100% - 24px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 16px;
+  background: #fff;
+  text-align: left;
+}
+
+.recurPanel h2,
+.recurPanel p {
+  margin: 0 0 8px;
+}
+
+.recurNote {
+  color: #be123c;
+  font-size: 13px;
+}
+
+.recurPanel label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.recurPanel input,
+.recurPanel select {
+  min-height: 36px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+
+.recurTypes,
+.recurDays,
+.recurActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.recurTypes button,
+.recurDays button,
+.recurActions button,
+.recurList button,
+.recurClose,
+.recurOpenBtn {
+  min-height: 34px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  padding: 0 10px;
+  font-weight: 700;
+}
+
+.recurOn {
+  border-color: #3d6b4f;
+  background: #e8f3ec;
+  color: #245c3a;
+}
+
+.recurActive {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+}
+
+.recurList {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.recurList li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.recurList li div {
+  flex: 1;
+  min-width: 0;
+}
+
+.recurList span {
+  display: block;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.recurClose {
+  width: 100%;
+}
+
+.recurOpenBtn {
+  margin-left: 0;
+  white-space: nowrap;
+}
+
+.kioskTop .recurOpenBtn {
+  margin-left: 0;
+  flex: none;
+  align-self: center;
+}

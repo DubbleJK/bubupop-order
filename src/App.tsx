@@ -17,6 +17,8 @@ import { applyOrderEvent, cancelPendingChecks, emptyInventory, loadInventory, lo
 import { ProofDialog } from './ProofDialog'
 import { LIST_TONE_CHOICES, listTone, moveOrder, withBuiltinLists, type OrderListDef } from './lib/orderLanes'
 import { loadOrderLists, saveOrderLists } from './lib/orderLists'
+import { generateRecurringTasks } from './lib/recurringTasks'
+import { RecurringTasksModal } from './RecurringTasksModal'
 import { shrinkDataUrl, shrinkDesignFile } from './lib/shrinkImage'
 import type { Screen, OrderType, PopItem, StickerItem, DtfItem, UvItem, CardBannerItem, TshirtItem, OrderListItem, OrderBlock } from './types'
 import styles from './App.module.css'
@@ -144,6 +146,7 @@ function App() {
   const checkJobsRef = useRef(checkJobs)
   checkJobsRef.current = checkJobs
   const [boardOpen, setBoardOpen] = useState(false)
+  const [recurOpen, setRecurOpen] = useState(false)
   const [boardRefreshing, setBoardRefreshing] = useState(false)
   const [boardMoveError, setBoardMoveError] = useState('')
   const [doneToday, setDoneToday] = useState<OrderListItem[]>([])
@@ -158,7 +161,7 @@ function App() {
     if (!supabase) return () => {
       cancel = true
     }
-    fetchOpenOrders().then(({ orders, error }) => {
+    void generateRecurringTasks().then(() => fetchOpenOrders()).then(({ orders, error }) => {
       if (cancel) return
       setSyncState(error ? 'error' : 'on')
       if (!error) setOrderList(orders)
@@ -234,6 +237,7 @@ function App() {
       setBoardMoveError('')
     }
     try {
+      await generateRecurringTasks()
       const [lists, result] = await Promise.all([loadOrderLists(), fetchOpenOrders()])
       if (silent && boardBusy.current) return
       setOrderLists(withBuiltinLists(lists))
@@ -1633,18 +1637,9 @@ function App() {
       <div className={styles.wrapper}>
         {proofLayer}
         <div className={styles.titleRow}>
-          <h1 className={styles.title}>발주서 발행기</h1>
           <div className={styles.titleActions}>
-            <button
-              type="button"
-              className={styles.ledgerMonthBtn}
-              onClick={() => {
-                const dirty = ordererName.trim() || orderChannel.trim() || orderType || orderBlocks.length > 0 || memo.trim() || taxInvoice || quick || parcel || visitPickup
-                if (dirty && !window.confirm('입력 중인 고객명, 채널, 추가체크, 품목을 지울까요? 이미 저장한 발주서는 그대로입니다.')) return
-                clearDraft()
-              }}
-            >
-              입력 초기화
+            <button type="button" className={styles.boardToggle} onClick={() => setRecurOpen(true)}>
+              반복 일정 관리
             </button>
             <button
               type="button"
@@ -1657,6 +1652,7 @@ function App() {
               작업진행판
             </button>
           </div>
+          <h1 className={styles.title}>발주서 발행기</h1>
         </div>
         <ShopNav alert={tabAlert} current="orders" syncState={syncState} onOrders={goMain} onStock={openStockScreen} />
         {draftOffer ? (
@@ -1995,6 +1991,13 @@ function App() {
             </form>
           ) : null}
         </div>
+        {recurOpen ? (
+          <RecurringTasksModal
+            lists={orderLists}
+            onClose={() => setRecurOpen(false)}
+            onGenerated={() => { void reloadBoard(true) }}
+          />
+        ) : null}
       </div>
     )
   }

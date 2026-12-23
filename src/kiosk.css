@@ -87,6 +87,22 @@ html[data-kiosk] #root {
   padding: 14px 16px 24px;
 }
 
+.kioskOrderLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-height: 44px;
+  margin: 16px auto 0;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: #3d6b4f;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
 .kioskStats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
