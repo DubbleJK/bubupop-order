@@ -13,9 +13,11 @@ import type { TshirtItem } from './types'
 
 export function TshirtSizeFields({
   item,
+  editing = false,
   onChange,
 }: {
   item: TshirtItem
+  editing?: boolean
   onChange: (next: TshirtItem) => void
 }) {
   const [rows, setRows] = useState<TshirtStockRow[]>([])
@@ -96,7 +98,7 @@ export function TshirtSizeFields({
             checked={shouldDeductStock(item)}
             onChange={event => onChange({ ...item, deductStock: event.target.checked })}
           />
-          <span>저장 시 매장 재고에서 빼기. 면 XS~4XL, 기능성 SS~5L, 아동 110~160이 새 저장에서만 빠집니다. 수정 저장은 다시 빼지 않습니다.</span>
+          <span>{editing ? '저장 시 이전 수량과의 차액만 매장 재고에 반영 (늘면 차감, 줄면 복구)' : '저장 시 매장 재고에서 빼기 (면 XS~4XL, 기능성 SS~5L, 아동 110~160)'}</span>
         </label>
       ) : null}
       <label className={styles.tshirtSizeMemo}>

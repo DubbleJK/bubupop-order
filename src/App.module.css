@@ -2659,6 +2659,23 @@
   font-weight: 600;
 }
 
+.stockWarnBanner {
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid #e11d48;
+  border-radius: 12px;
+  background: #fff1f2;
+  text-align: left;
+}
+
+.stockWarnBanner p {
+  margin: 0 0 8px;
+  color: #9f1239;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .ledgerPwActions {
   display: flex;
   gap: 8px;

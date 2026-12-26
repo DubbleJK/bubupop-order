@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { supabase } from './lib/supabase'
 import { getDateKey, fetchOpenOrders, fetchTodayCompleted, fetchOrderById, fetchOrdersForMonth, insertOrder, deleteOrder, updateOrder, saveOrderAmount, orderDateKey, mergeMonthOrders, pingOrders } from './lib/orderSync'
-import { deductTshirtBlocks } from './lib/tshirtStock'
+import { applyTshirtStockDelta } from './lib/tshirtStock'
 import { TshirtSizeFields } from './TshirtSizeFields'
 import { getLedgerSession, matchesSharedLedgerPassword } from './lib/ledgerPassword'
 import { changeShopPin, isShopSessionOpen, lockShopSession, matchesShopPin, newPinAccepted, resumeShopByIp, shopPinMessage, touchShopSession } from './lib/shopPin'
@@ -112,6 +112,7 @@ function App() {
   const [paidTouched, setPaidTouched] = useState(false)
   const [savingOrder, setSavingOrder] = useState(false)
   const [saveNotice, setSaveNotice] = useState('')
+  const [stockWarning, setStockWarning] = useState('')
   const [imageNotice, setImageNotice] = useState('')
   const [shopOpen, setShopOpen] = useState(() => isShopSessionOpen())
   const [pinCurrent, setPinCurrent] = useState('')
@@ -938,7 +939,11 @@ function App() {
       .filter(b => b.orderType === 'tshirt')
       .flatMap(b => b.tshirtItem?.designImages ?? [])
     const dateKey = editingDateKey || getDateKey()
-    const previous = editingOrderId ? orderListRef.current.find(order => order.id === editingOrderId) : undefined
+    let previous = editingOrderId ? orderListRef.current.find(order => order.id === editingOrderId) : undefined
+    if (editingOrderId && !previous) {
+      const loaded = await fetchOrderById(editingOrderId)
+      previous = loaded.order ?? undefined
+    }
     const newItem: OrderListItem = {
       id: editingOrderId || Date.now().toString(),
       ordererName,
@@ -1012,9 +1017,12 @@ function App() {
       const exists = prev.some(order => order.id === newItem.id)
       return exists ? prev.map(order => (order.id === newItem.id ? newItem : order)) : [...prev, newItem]
     })
-    const stockNote = editingOrderId ? '' : await deductTshirtBlocks(prepared)
+    const stockNote = editingOrderId && !previous
+      ? '발주서는 저장했습니다. 이전 수량을 찾지 못해 티셔츠 재고는 바꾸지 않았습니다.'
+      : await applyTshirtStockDelta(previous?.orderBlocks ?? [], prepared)
     setSavingOrder(false)
-    setSaveNotice(stockNote)
+    setSaveNotice('')
+    setStockWarning(stockNote)
     syncSavedOrder(newItem)
     setListAddMessage(editingOrderId ? '수정한 내용이 저장되었습니다.' : '목록에 추가되었습니다.')
     setTimeout(() => setListAddMessage(''), 2000)
@@ -1669,6 +1677,12 @@ function App() {
           </p>
         ) : null}
         {stockNotice ? <p className={styles.stockHint}>{stockNotice}</p> : null}
+        {stockWarning ? (
+          <div className={styles.stockWarnBanner} role="alert">
+            <p>{stockWarning}</p>
+            <button type="button" className={styles.ledgerMonthBtn} onClick={() => setStockWarning('')}>닫기</button>
+          </div>
+        ) : null}
         {editingOrderId ? (
           <div className={styles.editBanner}>
             <p>수정 중입니다. 발주서 생성을 눌러야 반영되고, 그 전에 나가도 원래 발주서는 남습니다.</p>
@@ -2477,7 +2491,7 @@ function App() {
           )}
         </div>
 
-        <TshirtSizeFields item={tshirtItem} onChange={setTshirtItem} />
+        <TshirtSizeFields item={tshirtItem} editing={!!editingOrderId} onChange={setTshirtItem} />
 
         <label className={styles.tshirtMemoLabel}>
           <span>메모</span>

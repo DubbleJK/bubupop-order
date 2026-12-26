@@ -1,5 +1,6 @@
 import type { OrderBlock, TshirtItem } from '../types'
 import { supabase } from './supabase'
+import { tshirtQtyLabel, tshirtStockDeltas } from './tshirtQty'
 
 export const COTTON_SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'] as const
 export const PERFORMANCE_SIZES = ['SS', 'S', 'M', 'L', 'LL', '3L', '4L', '5L'] as const
@@ -250,51 +251,21 @@ export async function receiveTshirtOrder(kind: TshirtKind, color: TshirtColor, s
   return { qty: Number.isFinite(next) ? next : null, missing: false, error: '' }
 }
 
-function pushJob(
-  jobs: { kind: TshirtKind; color: TshirtColor; size: string; delta: number }[],
-  pair: { kind: TshirtKind; color: TshirtColor },
-  size: string,
-  qty: number,
-) {
-  if (qty > 0) jobs.push({ ...pair, size: canonicalSize(pair.kind, size), delta: -qty })
-}
-
-/** 새 발주서 저장 뒤에만 호출한다. 수정 저장은 같은 수량을 두 번 빼지 않는다. */
-export async function deductTshirtBlocks(blocks: OrderBlock[]): Promise<string> {
-  const jobs: { kind: TshirtKind; color: TshirtColor; size: string; delta: number }[] = []
-  for (const block of blocks) {
-    if (block.orderType !== 'tshirt' || !block.tshirtItem || !shouldDeductStock(block.tshirtItem)) continue
-    const pair = stockPair(block.tshirtItem)
-    if (!pair) continue
-    const seen = new Set<string>()
-    for (const size of adultSizes(pair.kind)) {
-      const qty = block.tshirtItem.sizes?.[size] ?? 0
-      if (qty > 0) {
-        seen.add(canonicalSize(pair.kind, size))
-        pushJob(jobs, pair, size, qty)
-      }
-    }
-    for (const [size, qty] of Object.entries(block.tshirtItem.sizes ?? {})) {
-      const next = canonicalSize(pair.kind, size)
-      if (seen.has(next) || !(qty > 0)) continue
-      if (!adultSizes(pair.kind).includes(next) && !KIDS_SIZES.includes(next as typeof KIDS_SIZES[number])) continue
-      seen.add(next)
-      pushJob(jobs, pair, next, qty)
-    }
-    for (const entry of block.tshirtItem.kidsSizes ?? []) {
-      const next = canonicalSize(pair.kind, entry.size)
-      if (!KIDS_SIZES.includes(next as typeof KIDS_SIZES[number]) || seen.has(next)) continue
-      seen.add(next)
-      pushJob(jobs, pair, next, entry.quantity)
-    }
-  }
+/** 새 저장은 이전 수량을 빈 값으로 두고, 수정 저장은 이전 수량과의 차액만 반영한다. */
+export async function applyTshirtStockDelta(oldBlocks: OrderBlock[], newBlocks: OrderBlock[]): Promise<string> {
+  const jobs = tshirtStockDeltas(oldBlocks, newBlocks)
   if (jobs.length === 0) return ''
   const failed: string[] = []
   for (const job of jobs) {
     const result = await adjustTshirtStock(job.kind, job.color, job.size, job.delta)
-    if (result.missing) return '발주서는 저장했습니다. 티셔츠 재고 표가 없어 매장 수량은 빼지 못했습니다.'
-    if (result.error || result.qty == null) failed.push(`${job.size} ${result.error || '응답 없음'}`)
+    if (result.missing) return '발주서는 저장했습니다. 티셔츠 재고 표가 없어 매장 수량은 바꾸지 못했습니다.'
+    if (result.error || result.qty == null) failed.push(`${tshirtQtyLabel(job.key)} ${result.error || '응답 없음'}`)
   }
-  if (failed.length) return `발주서는 저장했습니다. 티셔츠 재고를 빼지 못했습니다. ${failed.join(' / ')}`
+  if (failed.length) return `발주서는 저장했습니다. 티셔츠 재고에 반영되지 않은 사이즈: ${failed.join(' / ')}`
   return ''
+}
+
+/** 새 발주서 저장 뒤 호출한다. 수정 저장은 applyTshirtStockDelta를 쓴다. */
+export async function deductTshirtBlocks(blocks: OrderBlock[]): Promise<string> {
+  return applyTshirtStockDelta([], blocks)
 }
